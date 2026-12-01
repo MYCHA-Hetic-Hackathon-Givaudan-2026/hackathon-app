@@ -11,6 +11,15 @@ export default defineConfig(
   globalIgnores(['**/dist/', 'db/data/', '**/.venv/', '**/.scratch/']),
   eslint.configs.recommended,
   tseslint.configs.recommended,
+  {
+    files: ['db/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        console: 'readonly',
+        process: 'readonly',
+      },
+    },
+  },
   // Désactive les règles de forme : c'est le travail de Prettier
   prettier,
 );

@@ -8,6 +8,8 @@
   ],
   "scripts": {
     "dev": "concurrently -n api,web \"npm run dev -w api\" \"npm run dev -w web\"",
+    "predev": "node db/ensure-init.mjs",
+    "db:ensure": "node db/ensure-init.mjs",
     "build": "npm run build --workspaces",
     "lint": "eslint .",
     "format": "prettier --write .",
