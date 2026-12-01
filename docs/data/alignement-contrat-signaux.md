@@ -1,76 +1,89 @@
-# Alignement contrat Data ↔ signaux TrendRadar
+# Alignement contrat Data ↔ signaux Forecastro
 
-- Statut : **conforme routes Data** (proxy monolithe) + écarts de schéma documentés
-- Date : 2026-11-12
-- Sources : [malickl/trend-radar](https://github.com/malickl/trend-radar) (`docs/API.md`), [`openapi.json`](./openapi.json), [`openapi.yaml`](../../openapi.yaml)
+- Statut : **contrat Data 0.2 documenté** ; proxies monolithe encore sur l’ancienne API
+- Date : 2026-12-01
+- Sources : [MYCHA trend-radar](https://github.com/MYCHA-Hetic-Hackathon-Givaudan-2026/trend-radar) (`docs/API.md`, `forecastro/api.py`), [`openapi.yaml`](./openapi.yaml), monolithe [`../../openapi.yaml`](../../openapi.yaml)
 
 ## Contexte
 
-L’API Data réelle (trend-radar) **n’expose pas** `POST /tendances`. L’ancien contrat monolithe `0.1-dummy` (`terme` / `croissance_pct` / `statut`) est **obsolète** et a été remplacé.
+L’API Data **Forecastro 0.2** (repo `trend-radar`) a remplacé l’ancienne surface `/scan/latest` + `/predict` (Wikipédia / `ScanRow`). Le contrat amont vit dans [`openapi.yaml`](./openapi.yaml) (ex-`openapi.json` obsolète, retiré).
 
-| Rôle                     | Contrat / route                                                                             |
-| ------------------------ | ------------------------------------------------------------------------------------------- |
-| Data (amont)             | [`openapi.json`](./openapi.json) — `/health`, `/scan/latest`, `/predict`, …                 |
-| Proxy monolithe          | `GET /api/data/health`, `GET /api/scan/latest`, `POST /api/predict`, `GET /api/scan/status` |
-| Globe (schéma monolithe) | `GET /api/signaux` → schéma `Signal` (seed SQL démo)                                        |
+| Rôle                          | Contrat / route                                                                                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Data (amont)                  | [`openapi.yaml`](./openapi.yaml) — `/health`, `/prediction`, `/veille`, `/forecast`, `/forecast/{id}`, `/resultat/{mot_cle}`, `/sujets`, `/ecartes`, `/cycle/*` |
+| Proxy monolithe (code actuel) | `GET /api/data/health`, `GET /api/scan/latest`, `POST /api/predict`, `GET /api/scan/status` → **cassés** contre Forecastro 0.2                                  |
+| Globe (schéma monolithe)      | `GET /api/signaux` → schéma `Signal` (seed SQL démo)                                                                                                            |
 
-**Règle** : pas de faux scores. On ne mappe pas `growth_since_t0` → `croissance_pct` ni `label` → `statut_data`. Les champs fictifs Data (`demo_fictif`) ne sont pas réécrits en « vrais » champs monolithe sans accord.
+**Règle** : pas de faux scores. On ne mappe pas `prediction.score` (Ridge, signe = classe) vers `confiance_pct` (0–100). On ne renomme pas `tendance` en `durable` sans table d’équivalence explicite. Les KPI de veille Data ne sont pas inventés côté monolithe.
 
-## Routes : conformité
+## Routes Data 0.2
 
-| Data (trend-radar)       | Proxy monolithe        | État                     |
-| ------------------------ | ---------------------- | ------------------------ |
-| `GET /health`            | `GET /api/data/health` | Conforme                 |
-| `GET /scan/latest`       | `GET /api/scan/latest` | Conforme                 |
-| `POST /predict`          | `POST /api/predict`    | Conforme                 |
-| `GET /scan/status`       | `GET /api/scan/status` | Conforme                 |
-| `POST /predict_features` | _(non proxifié)_       | Hors besoin UI actuelle  |
-| `POST /scan/run`         | _(non proxifié)_       | Ops Data                 |
-| `POST /tendances`        | **supprimé**           | N’existait pas côté Data |
+| Data (Forecastro)          | Payant | Proxy monolithe aujourd’hui             | Cible proxy (ticket suite)                    |
+| -------------------------- | ------ | --------------------------------------- | --------------------------------------------- |
+| `GET /health`              | non    | `GET /api/data/health` (schéma partiel) | Garder ; valider `{status, modele, en_cours}` |
+| `POST /prediction`         | non    | —                                       | `POST /api/prediction` + poll                 |
+| `POST /veille`             | oui    | —                                       | `POST /api/veille` + poll (ou hors démo)      |
+| `POST /forecast`           | oui    | —                                       | `POST /api/forecast` + poll                   |
+| `GET /forecast/{id}`       | non    | —                                       | `GET /api/forecast/{id}`                      |
+| `GET /resultat/{mot_cle}`  | non    | —                                       | `GET /api/resultat/{mot_cle}`                 |
+| `GET /sujets`              | non    | —                                       | `GET /api/sujets`                             |
+| `GET /ecartes`             | non    | —                                       | optionnel                                     |
+| `POST /cycle/lundi\|jeudi` | oui    | —                                       | hors UI démo (ops)                            |
+| `GET /scan/latest`         | —      | `GET /api/scan/latest`                  | **retirer** (n’existe plus amont)             |
+| `POST /predict`            | —      | `POST /api/predict`                     | **retirer** ou remplacer par `/prediction`    |
+| `GET /scan/status`         | —      | `GET /api/scan/status`                  | **retirer**                                   |
 
-`DATA_AI_URL` pointe vers la base trend-radar (ex. `http://127.0.0.1:8000`). Le proxy ajoute `ngrok-skip-browser-warning` pour les tunnels.
+`DATA_AI_URL` pointe vers la base Forecastro (ex. `http://127.0.0.1:8001`). Un seul calcul à la fois côté Data (`409`). Les `POST` répondent `202` + `{id, suivi}` ; il faut poller `GET /forecast/{id}`.
 
-## Écart schémas : `Signal` ↔ `ScanRow`
+## Décision globe : seed vs Data (provisoire)
 
-Le globe garde `Signal` (noms produit monolithe). Data sert `ScanRow` via `/scan/latest`.
+**Pour la démo gelée : le globe reste sur le seed** (`GET /api/signaux`, 45 lignes SQL, IDs stables pour `suivis`).
 
-| `Signal` (monolithe)       | `ScanRow` (Data)                   | Mapping ?                          | Réel / fictif démo |
-| -------------------------- | ---------------------------------- | ---------------------------------- | ------------------ |
-| `nom`                      | `title`                            | Oui (rename)                       | Réel               |
-| `famille`                  | `group`                            | Oui                                | Réel               |
-| `domaine`                  | `domaine`                          | Oui                                | **Fictif** démo    |
-| `profil` `durable`\|`buzz` | `label` `Tendance durable`\|`Buzz` | Oui (enum)                         | Réel               |
-| `confiance_pct` 50–100     | `proba_tendance` 0–1               | Oui (×100) ; buzz peut être &lt;50 | Réel               |
-| `croissance_pct`           | — (`growth_since_t0` ≠ %)          | **Non** — rester `null`            | N/A                |
-| `statut_data`              | — (pas émergent/stable/en baisse)  | **Non** — rester `null`            | N/A                |
-| `cc`                       | `country`                          | Oui                                | **Fictif** démo    |
-| `pays`                     | —                                  | **Absent** Data                    | —                  |
-| `lat` / `lon`              | `lat` / `lon`                      | Oui                                | **Fictif** démo    |
-| `ce_qui_plait`             | `element_cle`                      | Oui                                | **Fictif** démo    |
-| `veille_resume`            | `veille.resume`                    | Oui                                | **Fictif** démo    |
-| `matieres[]`               | `matieres_premieres`               | Oui                                | **Fictif** démo    |
-| `decollage`                | `t0`                               | Oui                                | Réel               |
-| `predit_en`                | `date_prediction`                  | Oui                                | **Fictif** démo    |
-| `verifiable_en`            | `verdict_verifiable_le`            | Oui                                | Réel               |
-| `sources[]` `{label,url}`  | `veille.sources[]` `{titre,url}`   | Oui (rename)                       | Liens réels        |
+Raisons :
 
-En `DEMO_MODE=0`, Data **n’envoie plus** domaine / geo / veille / matières / `date_prediction`. Le monolithe conserve alors le **seed** pour le globe.
+1. Forecastro part d’un clone **vide** (`GET /sujets` = []) ; pas de liste géolocalisée prête pour le canvas.
+2. `Resultat` n’a pas `lat` / `lon` / `matieres` / `pays` — le marqueur globe et le panneau seed en dépendent.
+3. Les suivis monolithe sont des FK `signal_id` ; Data clé sur `mot_cle`.
+
+Data sert le parcours « nouvelle recherche / prédiction » et la veille KPI **à côté** du globe, via de futurs proxies, pas en remplacement immédiat du seed.
+
+## Écarts de schéma : `Signal` ↔ `Resultat`
+
+| `Signal` (monolithe / seed)   | Forecastro `Resultat`                     | Mapping ?                                  |
+| ----------------------------- | ----------------------------------------- | ------------------------------------------ |
+| `nom`                         | `sujet`                                   | Oui (rename)                               |
+| `domaine` / `famille`         | `categorie` (`food` \| `beverage`)        | Partiel — taxonomie différente             |
+| `profil` `durable` \| `buzz`  | `prediction.label` `tendance` \| `buzz`   | Oui si on fixe `durable` ↔ `tendance`      |
+| `confiance_pct` 50–100        | `prediction.score` (Ridge)                | **Non** — pas une proba ; ne pas convertir |
+| `croissance_pct`              | —                                         | Absent                                     |
+| `statut_data`                 | —                                         | Absent (écarts → ressource `/ecartes`)     |
+| `cc` / `pays` / `lat` / `lon` | — (sauf KPI régions Trends dans `veille`) | Geo seed uniquement                        |
+| `ce_qui_plait`                | —                                         | Absent                                     |
+| `veille_resume`               | résumé KPI dans `veille.kpis`             | Autre modèle (pas un texte unique)         |
+| `matieres[]`                  | —                                         | Absent                                     |
+| `decollage` (`YYYYMM`)        | `prediction.t0` (`YYYY-MM`)               | Oui (format)                               |
+| `predit_en` / `verifiable_en` | `detecte_le` (+ pas d’équivalent direct)  | Partiel                                    |
+| `sources[]`                   | `veille.top_videos` / liens dans KPI      | Autre forme                                |
+| id numérique                  | `mot_cle` (+ fichier disque)              | **Pas d’id stable Data**                   |
 
 ## Décisions
 
-1. **Proxies** alignés sur trend-radar ; ancien `POST /api/tendances` retiré du contrat et du code.
-2. **`GET /api/signaux`** reste le seed démo (IDs stables pour suivis). Consommer Data brut via `/api/scan/latest`.
-3. **Pas d’adaptateur Signal ← ScanRow** dans cette PR (évite d’ingérer des champs `demo_fictif` comme vérité). Suite possible : ticket dédié avec règles de mapping + filtre `exclu_raison === null`.
-4. On **ne réécrit pas** l’ADR 0006 (proposée) : seul l’exemple `/tendances` dans son texte est daté ; le principe contract-first tient. Mise à jour ADR = PR séparée si le Tech Lead le demande.
+1. **Contrat Data** = [`docs/data/openapi.yaml`](./openapi.yaml) (Forecastro 0.2). L’ancien `openapi.json` (scan/predict) est retiré.
+2. **`openapi.yaml` racine** = contrat monolithe uniquement (ADR 0006). Les routes proxy `/api/scan/*` et `/api/predict` y restent tant que le code Express les expose ; elles sont marquées transitoires.
+3. **Globe** = seed jusqu’à ticket d’adaptateur explicite (hors gel si non indispensable à la démo).
+4. **Suite** : ticket d’implémentation « proxies Forecastro 0.2 + retrait scan/predict » (pas dans cette PR docs).
 
 ## Vérification
 
 ```bash
 # Contrat Data
-jq '.paths | keys' docs/data/openapi.json
-# → ["/health","/predict","/predict_features","/scan/latest","/scan/run","/scan/status"]
+# → paths Forecastro 0.2
+grep -E '^  /' docs/data/openapi.yaml
 
-# Proxy (Data doit tourner, DATA_AI_URL configurée)
-curl -s localhost:3000/api/data/health
-curl -s localhost:3000/api/scan/latest | jq '{n, demo_fictif, title: .rows[0].title}'
+# Amont (uvicorn forecastro.api:app --port 8001)
+curl -s localhost:8001/health
+# → {"status":"ok","modele":true|false,"en_cours":false}
+
+# Proxies monolithe actuels : attendus en échec contre Forecastro 0.2
+curl -s localhost:3000/api/scan/latest
 ```

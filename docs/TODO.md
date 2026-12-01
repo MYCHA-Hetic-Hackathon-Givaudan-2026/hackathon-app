@@ -19,8 +19,10 @@ Légende : `[ ]` à faire · `[~]` en cours / PR ouverte · `[x]` fait sur `deve
 
 ## Data / API
 
-- [~] Aligner proxies monolithe sur trend-radar (`/scan/latest`, `/predict`, …) — **PR #29**
-- [ ] Adaptateur **`ScanRow` → `Signal`** (mapping documenté, pas de faux scores)
+- [~] Aligner proxies monolithe sur trend-radar v1 (`/scan/latest`, `/predict`, …) — **PR #29** (obsolète côté amont)
+- [ ] Réécrire proxies sur Forecastro 0.2 (`/prediction`, `/forecast` + poll, retrait scan/predict) — ticket dédié
+- [ ] Décision confirmée : globe = seed ; pas d’adaptateur `Resultat` → `Signal` sans ticket explicite
+- [ ] Adaptateur **`Resultat` → `Signal`** (si un jour le globe quitte le seed ; pas de faux `confiance_pct`)
 - [ ] Filtrer `exclu_raison !== null` avant affichage globe
 - [ ] Endpoint monolithe « signaux enrichis » (seed ∪ scan) avec politique de merge claire
 - [ ] Proxifier `POST /scan/run` / `POST /predict_features` si l’UI ops le demande
@@ -40,7 +42,7 @@ Légende : `[ ]` à faire · `[~]` en cours / PR ouverte · `[x]` fait sur `deve
 - [ ] Tests API (health, signaux, suivis) + smoke Playwright landing → explorer → rapport
 - [ ] Storybook ou page `/lab` pour tokens / composants shell
 - [ ] Budget perf canvas (FPS zoom ×8, machines faibles)
-- [ ] CI : lint OpenAPI (Redocly) sur `openapi.yaml` + `docs/data/openapi.json`
+- [ ] CI : lint OpenAPI (Redocly) sur `openapi.yaml` + `docs/data/openapi.yaml`
 - [ ] Documentation déploiement (sans secrets) hors du seul dev container
 
 ## Hors produit (ne pas glisser dans le monolithe sans ADR)

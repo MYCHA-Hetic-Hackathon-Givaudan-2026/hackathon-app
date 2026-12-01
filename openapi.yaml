@@ -7,13 +7,14 @@ info:
   description: >
     Contrat HTTP de l'API du monolithe hackathon-app.
     Santé, ressource d'exemple « questions », proxies Data
-    (`/api/scan/latest`, `/api/predict`, `/api/scan/status`, …),
+    (`/api/scan/latest`, `/api/predict`, `/api/scan/status`, … —
+    proxies transitoires : l'amont Forecastro 0.2 a changé de routes),
     seed démo TrendRadar `/api/signaux` (profil, géo, confiance),
     suivis persistés `/api/suivis`, veilles append-only via `ask()`,
     et agent conversationnel `/api/agent/message`.
     Source de vérité, voir docs/adr/0006-contrat-api-openapi.md.
-    Le service Data en amont (malickl/trend-radar) a son propre contrat :
-    docs/data/openapi.json. Écarts Signal ↔ ScanRow :
+    Le service Data en amont (trend-radar / Forecastro 0.2) a son propre
+    contrat : docs/data/openapi.yaml. Écarts Signal ↔ Resultat :
     docs/data/alignement-contrat-signaux.md.
 security: []
 servers:
@@ -106,8 +107,9 @@ paths:
       operationId: getDataHealth
       summary: Santé du service Data (proxy)
       description: >
-        Proxy vers GET /health de trend-radar.
-        Contrat amont : docs/data/openapi.json. Base : DATA_AI_URL.
+        Proxy vers GET /health de Forecastro (trend-radar).
+        Contrat amont : docs/data/openapi.yaml. Base : DATA_AI_URL.
+        Réponse amont 0.2 : status, modele, en_cours (schéma monolithe DataHealth encore ancien).
       responses:
         '200':
           description: Data joignable
@@ -134,8 +136,9 @@ paths:
       operationId: getScanLatest
       summary: Dernier scan Data (proxy)
       description: >
-        Proxy transparent vers GET /scan/latest (appel principal Data).
-        Corps inchangé par rapport à docs/data/openapi.json (ScanLatest).
+        Proxy transitoire vers GET /scan/latest (ancienne API Data).
+        Forecastro 0.2 n'expose plus cette route — à retirer au profit de
+        /sujets, /resultat/{mot_cle} ou /forecast (docs/data/openapi.yaml).
         Ne remplace pas GET /api/signaux (seed monolithe pour le globe).
       responses:
         '200':
