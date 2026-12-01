@@ -1,0 +1,989 @@
+openapi: 3.1.0
+info:
+  title: Forecastro API
+  version: 0.2.0
+  license:
+    name: UNLICENSED
+  description: |
+    Contrat HTTP de l'API Data Forecastro (MYCHA - groupe 17, Givaudan AI Challenge 2026).
+
+    On donne un mot-clé (aliment ou boisson). L'API produit deux blocs indépendants :
+
+    - **prédiction** (gratuite) : `buzz` ou `tendance`, à partir de Google Trends seul ;
+    - **veille** (payante, Apify + LLM) : KPI du moment sur Google Trends, TikTok,
+      Instagram, YouTube et X. Elle n'altère jamais la prédiction.
+
+    Les `POST` de calcul répondent `202` + `id`. Interroger ensuite `GET /forecast/{id}`
+    jusqu'à `termine` ou `erreur`. Un seul calcul à la fois (`409` sinon).
+    Les `id` sont perdus au redémarrage ; les résultats JSON sont persistés sur disque.
+
+    Source de vérité code : `forecastro/api.py`. Guide métier : `docs/API.md`.
+    Exemple réel : `exemples/banana_bread_latte.json`.
+
+    Pas d'authentification dans cette version. Les routes payantes consomment la clé Apify.
+security: []
+servers:
+  - url: http://127.0.0.1:8001
+    description: Dev local (`uvicorn forecastro.api:app --port 8001`)
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Indique si l'API tourne
+      responses:
+        '200':
+          description: Processus joignable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: ok
+                modele: true
+                en_cours: false
+
+  /prediction:
+    post:
+      operationId: postPrediction
+      summary: Lance une prédiction seule (gratuite)
+      description: |
+        Buzz ou tendance uniquement. Si une prédiction existe déjà pour le mot-clé,
+        elle est renvoyée telle quelle sauf `refaire: true` (la veille déjà
+        enregistrée est alors conservée).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PredictionIn'
+            example:
+              mot_cle: banana bread latte
+              categorie: beverage
+              refaire: false
+      responses:
+        '202':
+          description: Calcul démarré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TacheAcceptee'
+        '409':
+          description: Un autre calcul est déjà en cours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpDetail'
+              example:
+                detail: un calcul est déjà en cours
+        '422':
+          description: Corps invalide (mot-clé hors motif, trop court, etc.)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /veille:
+    post:
+      operationId: postVeille
+      summary: Met à jour la veille seule (payant)
+      description: |
+        Remplace le bloc `veille` d'un sujet déjà prédit. `404` si aucune prédiction
+        n'existe encore. `mode=large` autorise jusqu'à ~2 $ au lieu de ~0,70 $.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VeilleIn'
+            example:
+              mot_cle: banana bread latte
+              mode: standard
+      responses:
+        '202':
+          description: Calcul démarré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TacheAcceptee'
+        '404':
+          description: Pas encore de prédiction pour ce mot-clé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpDetail'
+              example:
+                detail: "pas encore de prédiction : appeler d'abord POST /prediction"
+        '409':
+          description: Un autre calcul est déjà en cours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpDetail'
+        '422':
+          description: Corps invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /forecast:
+    post:
+      operationId: postForecast
+      summary: Prédiction (si absente) puis veille (payant)
+      description: |
+        Enchaîne `predire` puis `veiller`. Si le sujet est écarté à la prédiction,
+        la veille n'est pas lancée et le résultat final est un `SujetEcarte`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForecastIn'
+            example:
+              mot_cle: banana bread latte
+              categorie: beverage
+              mode: standard
+      responses:
+        '202':
+          description: Calcul démarré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TacheAcceptee'
+        '409':
+          description: Un autre calcul est déjà en cours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpDetail'
+        '422':
+          description: Corps invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /forecast/{id}:
+    get:
+      operationId: getForecast
+      summary: Suivi d'un calcul lancé par POST
+      description: |
+        `statut` vaut `en_cours` (voir `etape`), `termine` (voir `resultat`) ou
+        `erreur` (voir `erreur`). Les `id` sont en mémoire uniquement.
+      parameters:
+        - $ref: '#/components/parameters/TacheId'
+      responses:
+        '200':
+          description: État de la tâche
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tache'
+              examples:
+                en_cours:
+                  value:
+                    statut: en_cours
+                    mot_cle: banana bread latte
+                    etape: 'google trends : courbe mensuelle'
+                termine:
+                  value:
+                    statut: termine
+                    mot_cle: banana bread latte
+                    resultat:
+                      sujet: banana bread latte
+                      categorie: beverage
+                      detecte_le: '2026-11-30'
+                      prediction:
+                        label: tendance
+                        score: -1.433
+                        t0: '2026-01'
+                        fenetre: 'hebdo 3 ans, fin T0+2'
+                      manquants:
+                        - champ: veille
+                          raison: pas encore lancée
+                erreur:
+                  value:
+                    statut: erreur
+                    mot_cle: banana bread latte
+                    erreur: 'RuntimeError : coupure'
+        '404':
+          description: Identifiant inconnu (jamais lancé ou perdu au redémarrage)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpDetail'
+              example:
+                detail: identifiant inconnu
+
+  /resultat/{mot_cle}:
+    get:
+      operationId: getResultat
+      summary: Dernier JSON persisté pour un mot-clé
+      description: |
+        Lecture immédiate, gratuite. `404` si le sujet n'a jamais été prédit avec
+        succès (y compris s'il a seulement été écarté — les écartés sont dans
+        `GET /ecartes`).
+      parameters:
+        - $ref: '#/components/parameters/MotClePath'
+      responses:
+        '200':
+          description: Résultat enregistré (prédiction seule, ou prédiction + veille)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Resultat'
+                  - $ref: '#/components/schemas/SujetEcarte'
+        '404':
+          description: Aucun fichier de sortie pour ce mot-clé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpDetail'
+              example:
+                detail: aucun résultat enregistré pour ce mot-clé
+
+  /sujets:
+    get:
+      operationId: listSujets
+      summary: Mots suivis (prédiction enregistrée)
+      responses:
+        '200':
+          description: Liste éventuellement vide
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SujetResume'
+              example:
+                - sujet: banana bread latte
+                  categorie: beverage
+                  label: tendance
+                  t0: '2026-01'
+                  detecte_le: '2026-11-30'
+                  dernier_releve: '2026-11-30'
+
+  /ecartes:
+    get:
+      operationId: listEcartes
+      summary: Mots écartés avec la raison
+      responses:
+        '200':
+          description: Liste éventuellement vide
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Ecarte'
+              example:
+                - sujet: pink sauce
+                  raison: nom de marque (avis du LLM)
+                  date: '2026-11-30'
+
+  /cycle/lundi:
+    post:
+      operationId: postCycleLundi
+      summary: Cycle du lundi (nouveaux mots + veille des suivis)
+      description: |
+        Corps : liste des mots de la semaine. Nouveaux → prédiction puis veille
+        (sauf écartés). Déjà suivis → veille seulement. Une erreur sur un mot
+        n'arrête pas les autres.
+
+        `simulation: true` répond `200` avec le plan, sans lancer de calcul.
+        Sinon `202` + suivi asynchrone ; le bilan est dans `resultat` à la fin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CycleLundiIn'
+            examples:
+              execution:
+                value:
+                  mots:
+                    - banana bread latte
+                    - dubai chocolate
+                  mode: standard
+              simulation:
+                value:
+                  mots:
+                    - neuf
+                  simulation: true
+      responses:
+        '200':
+          description: Plan de simulation (rien lancé)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CyclePlan'
+        '202':
+          description: Cycle démarré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TacheAcceptee'
+        '409':
+          description: Un autre calcul est déjà en cours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpDetail'
+        '422':
+          description: Corps invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /cycle/jeudi:
+    post:
+      operationId: postCycleJeudi
+      summary: Cycle du jeudi (veille de tous les mots suivis)
+      description: |
+        Pas de nouveaux mots. `simulation: true` → `200` + plan ; sinon `202`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CycleIn'
+            example:
+              mode: standard
+              simulation: false
+      responses:
+        '200':
+          description: Plan de simulation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CyclePlan'
+        '202':
+          description: Cycle démarré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TacheAcceptee'
+        '409':
+          description: Un autre calcul est déjà en cours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpDetail'
+        '422':
+          description: Corps invalide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+components:
+  parameters:
+    TacheId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant renvoyé par un POST (12 caractères hex)
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 32
+    MotClePath:
+      name: mot_cle
+      in: path
+      required: true
+      description: Mot-clé tel qu'enregistré (souvent en minuscules, espaces conservés)
+      schema:
+        type: string
+        minLength: 2
+        maxLength: 80
+
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, modele, en_cours]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        modele:
+          type: boolean
+          description: True si `models/forecastro.joblib` est présent
+        en_cours:
+          type: boolean
+          description: True si un calcul occupe le verrou global
+
+    MotCle:
+      type: string
+      minLength: 2
+      maxLength: 80
+      pattern: '^\w[\w ''&-]{1,79}$'
+      description: >
+        Mot-clé aliment/boisson. Accents admis. Majuscules, espaces multiples et
+        tirets sont normalisés côté serveur pour reconnaître un même sujet ;
+        un pluriel reste un autre mot.
+
+    Categorie:
+      type: string
+      enum: [food, beverage]
+
+    ModeVeille:
+      type: string
+      enum: [standard, large]
+      default: standard
+      description: >
+        Plafond Apify par relevé — `standard` ≈ 0,70 $, `large` ≈ 2 $.
+
+    PredictionIn:
+      type: object
+      additionalProperties: false
+      required: [mot_cle]
+      properties:
+        mot_cle:
+          $ref: '#/components/schemas/MotCle'
+        categorie:
+          $ref: '#/components/schemas/Categorie'
+        refaire:
+          type: boolean
+          default: false
+          description: Recalculer même si une prédiction existe déjà
+
+    VeilleIn:
+      type: object
+      additionalProperties: false
+      required: [mot_cle]
+      properties:
+        mot_cle:
+          $ref: '#/components/schemas/MotCle'
+        mode:
+          $ref: '#/components/schemas/ModeVeille'
+
+    ForecastIn:
+      type: object
+      additionalProperties: false
+      required: [mot_cle]
+      properties:
+        mot_cle:
+          $ref: '#/components/schemas/MotCle'
+        categorie:
+          $ref: '#/components/schemas/Categorie'
+        mode:
+          $ref: '#/components/schemas/ModeVeille'
+
+    CycleIn:
+      type: object
+      additionalProperties: false
+      properties:
+        mode:
+          $ref: '#/components/schemas/ModeVeille'
+        simulation:
+          type: boolean
+          default: false
+          description: True → renvoie le plan sans rien lancer (HTTP 200)
+
+    CycleLundiIn:
+      allOf:
+        - $ref: '#/components/schemas/CycleIn'
+        - type: object
+          additionalProperties: false
+          required: [mots]
+          properties:
+            mots:
+              type: array
+              maxItems: 500
+              items:
+                type: string
+              description: Liste des mots de la semaine (lundi)
+
+    TacheAcceptee:
+      type: object
+      additionalProperties: false
+      required: [id, suivi]
+      properties:
+        id:
+          type: string
+          description: Identifiant de tâche (mémoire process)
+        suivi:
+          type: string
+          description: Chemin relatif `GET /forecast/{id}`
+          example: /forecast/a1b2c3d4e5f6
+
+    TacheStatut:
+      type: string
+      enum: [en_cours, termine, erreur]
+
+    Tache:
+      type: object
+      additionalProperties: true
+      required: [statut, mot_cle]
+      properties:
+        statut:
+          $ref: '#/components/schemas/TacheStatut'
+        mot_cle:
+          type: string
+          description: Mot-clé, ou `cycle lundi` / `cycle jeudi` pour un cycle
+        etape:
+          type: string
+          description: Présent pendant `en_cours` (message de progression)
+        resultat:
+          description: >
+            Présent si `termine`. Pour un sujet : `Resultat` ou `SujetEcarte`.
+            Pour un cycle : `CycleBilan`.
+          oneOf:
+            - $ref: '#/components/schemas/Resultat'
+            - $ref: '#/components/schemas/SujetEcarte'
+            - $ref: '#/components/schemas/CycleBilan'
+        erreur:
+          type: string
+          description: 'Présent si `erreur` (`TypeErreur : message`)'
+
+    Label:
+      type: string
+      enum: [buzz, tendance]
+
+    Prediction:
+      type: object
+      additionalProperties: false
+      required: [label, score, t0, fenetre]
+      properties:
+        label:
+          $ref: '#/components/schemas/Label'
+        score:
+          type: number
+          description: >
+            Score Ridge. Positif = buzz, négatif = tendance. Ce n'est pas une
+            probabilité.
+        t0:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}$'
+          description: Mois de décollage (YYYY-MM)
+          example: '2026-01'
+        fenetre:
+          type: string
+          description: Fenêtre de la courbe hebdo utilisée par le modèle
+          example: 'hebdo 3 ans, fin T0+2'
+        avertissements:
+          type: array
+          items:
+            type: string
+          description: Présent seulement s'il y a des alertes T0
+
+    Manquant:
+      type: object
+      additionalProperties: false
+      required: [champ, raison]
+      properties:
+        champ:
+          type: string
+          description: Chemin logique manquant (`veille`, `tiktok`, `x.variation_pts`, …)
+        raison:
+          type: string
+
+    RegionInteret:
+      type: object
+      additionalProperties: false
+      required: [region, iso, interet]
+      properties:
+        region:
+          type: string
+        iso:
+          type: string
+          description: Code pays ISO alpha-2
+        interet:
+          type: number
+          minimum: 0
+          maximum: 100
+
+    RegionTop:
+      type: object
+      additionalProperties: false
+      required: [region, iso]
+      properties:
+        region:
+          type: string
+        iso:
+          type: string
+
+    KpiBlocBase:
+      type: object
+      additionalProperties: true
+      properties:
+        n:
+          type: integer
+          description: Contenus utilisés sur la période récente
+        n_precedent:
+          type: integer
+          description: Contenus de la période d'avant
+        valeur_avant:
+          type: number
+        variation:
+          type: number
+          description: Variation relative (`0.125` = +12,5 %)
+        variation_pts:
+          type: number
+          description: Variation en points de pourcentage
+        comparaison:
+          type: string
+        attention:
+          type: string
+          description: Piège de lecture — à afficher à côté du chiffre
+
+    KpiTiktok:
+      allOf:
+        - $ref: '#/components/schemas/KpiBlocBase'
+        - type: object
+          additionalProperties: true
+          properties:
+            vues_nouvelles_videos_7j:
+              type: number
+            plafond_atteint:
+              type: boolean
+            concentration:
+              type: object
+              additionalProperties: true
+              properties:
+                part_vues_top_video:
+                  type: number
+                variation_pts:
+                  type: number
+                valeur_avant:
+                  type: number
+            enregistrements:
+              type: object
+              additionalProperties: true
+              properties:
+                taux_enregistrement:
+                  type: number
+                variation_pts:
+                  type: number
+                valeur_avant:
+                  type: number
+
+    KpiInstagram:
+      allOf:
+        - $ref: '#/components/schemas/KpiBlocBase'
+        - type: object
+          additionalProperties: true
+          properties:
+            reels_populaires_90j:
+              type: integer
+            part_reels_recents_90j:
+              type: number
+
+    KpiYoutube:
+      allOf:
+        - $ref: '#/components/schemas/KpiBlocBase'
+        - type: object
+          additionalProperties: true
+          properties:
+            taux_engagement_6m:
+              type: number
+              description: (j'aime + commentaires) / vues
+
+    KpiYoutubeCommentaires:
+      allOf:
+        - $ref: '#/components/schemas/KpiBlocBase'
+        - type: object
+          additionalProperties: true
+          properties:
+            part_positifs_6m:
+              type: number
+            part_negatifs_6m:
+              type: number
+            part_intention_6m:
+              type: number
+              description: Veut tester, acheter ou refaire
+            variation_pts_positifs:
+              type: number
+            variation_pts_negatifs:
+              type: number
+            variation_pts_intention:
+              type: number
+            valeur_avant_positifs:
+              type: number
+            valeur_avant_negatifs:
+              type: number
+            valeur_avant_intention:
+              type: number
+
+    KpiX:
+      allOf:
+        - $ref: '#/components/schemas/KpiBlocBase'
+        - type: object
+          additionalProperties: true
+          properties:
+            part_avis:
+              type: number
+              description: Part de tweets exprimant un avis personnel
+
+    KpiGoogleTrends:
+      type: object
+      additionalProperties: true
+      properties:
+        variation_3j:
+          type: number
+        interet_moyen_3j:
+          type: number
+        valeur_avant:
+          type: number
+        comparaison:
+          type: string
+        region_top:
+          $ref: '#/components/schemas/RegionTop'
+        regions:
+          type: array
+          items:
+            $ref: '#/components/schemas/RegionInteret'
+
+    Kpis:
+      type: object
+      additionalProperties: false
+      description: >
+        Un bloc absent n'est pas mis à null — il est expliqué dans `manquants`.
+        Ne pas comparer les variations entre sources (périodes différentes).
+      properties:
+        google_trends:
+          $ref: '#/components/schemas/KpiGoogleTrends'
+        tiktok:
+          $ref: '#/components/schemas/KpiTiktok'
+        instagram:
+          $ref: '#/components/schemas/KpiInstagram'
+        youtube:
+          $ref: '#/components/schemas/KpiYoutube'
+        youtube_commentaires:
+          $ref: '#/components/schemas/KpiYoutubeCommentaires'
+        x:
+          $ref: '#/components/schemas/KpiX'
+
+    TopVideo:
+      type: object
+      additionalProperties: false
+      required: [plateforme, url, vues, publiee_le, vues_par_jour]
+      properties:
+        plateforme:
+          type: string
+          enum: [tiktok, instagram, youtube]
+        url:
+          type: string
+          format: uri
+        vues:
+          type: number
+        publiee_le:
+          type: string
+          format: date
+        vues_par_jour:
+          type: number
+
+    Veille:
+      type: object
+      additionalProperties: false
+      required: [dernier_releve, nb_releves, kpis, top_videos]
+      properties:
+        dernier_releve:
+          type: string
+          format: date
+        nb_releves:
+          type: integer
+          minimum: 1
+        kpis:
+          $ref: '#/components/schemas/Kpis'
+        top_videos:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/TopVideo'
+          description: Jusqu'à 10 vidéos les plus vues de moins de 2 ans
+
+    Resultat:
+      type: object
+      additionalProperties: false
+      required: [sujet, categorie, detecte_le, prediction, manquants]
+      description: |
+        JSON persisté après une prédiction réussie. `veille` est absent tant
+        qu'aucune veille n'a été faite ; dans ce cas `manquants` contient
+        typiquement `{champ: veille, raison: pas encore lancée}`.
+        Jamais de `null` inventé pour un KPI manquant.
+      properties:
+        sujet:
+          type: string
+        categorie:
+          $ref: '#/components/schemas/Categorie'
+        detecte_le:
+          type: string
+          format: date
+          description: Date de la première prédiction réussie
+        prediction:
+          $ref: '#/components/schemas/Prediction'
+        veille:
+          $ref: '#/components/schemas/Veille'
+        manquants:
+          type: array
+          items:
+            $ref: '#/components/schemas/Manquant'
+
+    SujetEcarte:
+      type: object
+      additionalProperties: false
+      required: [sujet, ecarte, raison]
+      properties:
+        sujet:
+          type: string
+        ecarte:
+          type: boolean
+          enum: [true]
+        raison:
+          type: string
+          description: >
+            Ex. pas de décollage, vague pas encore confirmée, base déjà haute,
+            saisonnier, marque, aucun volume.
+
+    Ecarte:
+      type: object
+      additionalProperties: false
+      required: [sujet, raison, date]
+      properties:
+        sujet:
+          type: string
+        raison:
+          type: string
+        date:
+          type: string
+          format: date
+
+    SujetResume:
+      type: object
+      additionalProperties: false
+      required: [sujet, categorie, label, t0, detecte_le]
+      properties:
+        sujet:
+          type: string
+        categorie:
+          $ref: '#/components/schemas/Categorie'
+        label:
+          $ref: '#/components/schemas/Label'
+        t0:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}$'
+        detecte_le:
+          type: string
+          format: date
+        dernier_releve:
+          type: [string, 'null']
+          format: date
+          description: Absent ou null si aucune veille n'a encore été faite
+
+    CyclePlan:
+      type: object
+      additionalProperties: false
+      required: [jour, nouveaux, dont_deja_ecartes, a_actualiser, invalides]
+      properties:
+        jour:
+          type: string
+          enum: [lundi, jeudi]
+        nouveaux:
+          type: array
+          items:
+            type: string
+          description: Mots pas encore suivis (lundi seulement)
+        dont_deja_ecartes:
+          type: array
+          items:
+            type: string
+          description: Sous-ensemble de `nouveaux` déjà écartés auparavant
+        a_actualiser:
+          type: array
+          items:
+            type: string
+          description: Mots déjà suivis (veille à relancer)
+        invalides:
+          type: array
+          items:
+            type: string
+
+    CycleErreur:
+      type: object
+      additionalProperties: false
+      required: [sujet, etape, raison]
+      properties:
+        sujet:
+          type: string
+        etape:
+          type: string
+          description: '`lecture`, `prediction` ou `veille`'
+        raison:
+          type: string
+
+    CycleNouveau:
+      type: object
+      additionalProperties: false
+      required: [sujet, label]
+      properties:
+        sujet:
+          type: string
+        label:
+          $ref: '#/components/schemas/Label'
+
+    CycleEcarteItem:
+      type: object
+      additionalProperties: false
+      required: [sujet, raison]
+      properties:
+        sujet:
+          type: string
+        raison:
+          type: string
+
+    CycleBilan:
+      type: object
+      additionalProperties: false
+      required: [jour, debut, fin, nouveaux, actualises, ecartes, erreurs]
+      description: Contenu de `resultat` quand un cycle se termine avec succès
+      properties:
+        jour:
+          type: string
+          enum: [lundi, jeudi]
+        debut:
+          type: string
+          format: date-time
+        fin:
+          type: string
+          format: date-time
+        nouveaux:
+          type: array
+          items:
+            $ref: '#/components/schemas/CycleNouveau'
+        actualises:
+          type: array
+          items:
+            type: string
+        ecartes:
+          type: array
+          items:
+            $ref: '#/components/schemas/CycleEcarteItem'
+        erreurs:
+          type: array
+          items:
+            $ref: '#/components/schemas/CycleErreur'
+
+    HttpDetail:
+      type: object
+      additionalProperties: false
+      required: [detail]
+      description: Corps d'erreur FastAPI (`HTTPException`)
+      properties:
+        detail:
+          type: string
+
+    ValidationError:
+      type: object
+      additionalProperties: true
+      required: [detail]
+      description: Erreur de validation Pydantic (HTTP 422)
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            additionalProperties: true

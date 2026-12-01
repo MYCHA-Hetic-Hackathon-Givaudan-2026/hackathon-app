@@ -10,7 +10,7 @@ Le jalon m1 demande un contrat d'API versionné dans le dépôt. Une page `/docs
 
 Le fichier proposé est [`openapi.yaml`](../../openapi.yaml), à la racine, en OpenAPI 3.1. Il décrit le monolithe `hackathon-app` : `GET /api/health`, la ressource d'exemple `/api/questions`, et le proxy `POST /api/tendances`. Le domaine métier Givaudan n'y est pas inventé.
 
-L'API de l'équipe Data (FastAPI, `GET /health`, `POST /tendances`) reste un autre service. Son contrat est [`docs/data/openapi.json`](../data/openapi.json). `openapi.yaml` ne décrit que le proxy du monolithe.
+L'API de l'équipe Data (FastAPI) reste un autre service. Son contrat est [`docs/data/openapi.yaml`](../data/openapi.yaml) (Forecastro 0.2 ; l’exemple historique `POST /tendances` / `openapi.json` est daté — voir l’alignement Data). `openapi.yaml` à la racine ne décrit que le monolithe et ses proxies.
 
 ## Options
 

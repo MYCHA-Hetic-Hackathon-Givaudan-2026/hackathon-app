@@ -41,16 +41,16 @@ Les trois premiers usages sont **trois lectures du même signal**, pas trois app
 
 ### Stack (ADR 0001 — acceptée)
 
-| Couche           | Choix                                       | Notes                              |
-| ---------------- | ------------------------------------------- | ---------------------------------- |
-| Runtime          | Node 24 + TypeScript                        | Image CI `node:24-trixie`          |
-| API              | Express (`api/src/index.ts`)                | Amorce cours, pas Nest/Fastify     |
-| Front            | Vite + React (`web/`)                       | Proxy `/api` → `:3000`             |
-| Base             | PostgreSQL 17 (`db/init/`)                  | ADR 0007 acceptée                  |
-| IA chat          | Compatible OpenAI via `ask()` + `AI_*` env  | Ollama en compose ; ngrok possible |
-| Data / ML        | Service externe **trend-radar**             | Contrat `docs/data/openapi.json`   |
-| Contrat HTTP     | `openapi.yaml` OpenAPI 3.1 (contract-first) | ADR 0006 acceptée                  |
-| Poste de travail | Dev container + `compose.yaml`              | `dev` + `db` + `ollama`            |
+| Couche           | Choix                                            | Notes                              |
+| ---------------- | ------------------------------------------------ | ---------------------------------- |
+| Runtime          | Node 24 + TypeScript                             | Image CI `node:24-trixie`          |
+| API              | Express (`api/src/index.ts`)                     | Amorce cours, pas Nest/Fastify     |
+| Front            | Vite + React (`web/`)                            | Proxy `/api` → `:3000`             |
+| Base             | PostgreSQL 17 (`db/init/`)                       | ADR 0007 acceptée                  |
+| IA chat          | Compatible OpenAI via `ask()` + `AI_*` env       | Ollama en compose ; ngrok possible |
+| Data / ML        | Service externe **trend-radar** (Forecastro 0.2) | Contrat `docs/data/openapi.yaml`   |
+| Contrat HTTP     | `openapi.yaml` OpenAPI 3.1 (contract-first)      | ADR 0006 acceptée                  |
+| Poste de travail | Dev container + `compose.yaml`                   | `dev` + `db` + `ollama`            |
 
 ### Front produit
 
@@ -249,7 +249,7 @@ Commits UI (#31), pour revue fichier par fichier :
 | Prise en main     | [`README.md`](../README.md)                                   |
 | Règles assistants | [`AGENTS.md`](../AGENTS.md)                                   |
 | Contrat monolithe | [`openapi.yaml`](../openapi.yaml)                             |
-| Contrat Data      | [`docs/data/openapi.json`](./data/openapi.json)               |
+| Contrat Data      | [`docs/data/openapi.yaml`](./data/openapi.yaml)               |
 | ADR               | [`docs/adr/`](./adr/)                                         |
 | Backlog features  | [`docs/TODO.md`](./TODO.md)                                   |
 | Template PR       | [`docs/PULL_REQUEST_TEMPLATE.md`](./PULL_REQUEST_TEMPLATE.md) |

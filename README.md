@@ -4,7 +4,7 @@ Monolithe du hackathon HETIC × Givaudan 2026, dépôt [`MYCHA-Hetic-Hackathon-G
 Il donne à toute l'organisation le même poste de travail : API, front, PostgreSQL et un modèle local.
 ---
 
-Les décisions de stack, de branches et de revue sont dans [`docs/adr/`](docs/adr/). Le contrat de l'API Data est [`docs/data/openapi.json`](docs/data/openapi.json).
+Les décisions de stack, de branches et de revue sont dans [`docs/adr/`](docs/adr/). Le contrat de l'API Data (Forecastro 0.2) est [`docs/data/openapi.yaml`](docs/data/openapi.yaml).
 
 Vision produit, écarts au plan, lexique et schémas : [`docs/PROJET.md`](docs/PROJET.md). Backlog features futures : [`docs/TODO.md`](docs/TODO.md).
 
@@ -39,7 +39,7 @@ Vérifier la base et l'API :
 curl -s localhost:3000/api/health
 ```
 
-La réponse contient `"status":"ok"`. Sans `DATA_AI_URL` dans `api/.env`, les questions et `/api/signaux` fonctionnent ; les proxies Data (`/api/scan/latest`, `/api/predict`, …) répondent 503. Les secrets restent dans `api/.env`, jamais dans git.
+La réponse contient `"status":"ok"`. Sans `DATA_AI_URL` dans `api/.env`, les questions et `/api/signaux` fonctionnent ; les proxies Data répondent 503. Le contrat amont Forecastro 0.2 est dans `docs/data/openapi.yaml` ; les proxies `/api/scan/*` et `/api/predict` sont transitoires. Les secrets restent dans `api/.env`, jamais dans git.
 
 Contrôles, les mêmes que la CI :
 

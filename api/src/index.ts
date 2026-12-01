@@ -9,7 +9,7 @@ try {
 }
 
 const { DATABASE_URL, AI_BASE_URL, AI_MODEL, AI_API_KEY = '' } = process.env;
-// Base de l'API Data (Swagger sur /docs). Contrat : docs/data/openapi.json
+// Base de l'API Data (Swagger sur /docs). Contrat : docs/data/openapi.yaml
 const { DATA_AI_URL } = process.env;
 const PORT = Number(process.env.PORT ?? 3000);
 
@@ -114,7 +114,8 @@ async function ask(question: string, system?: string): Promise<string> {
   return content.trim();
 }
 
-// Contrat Data : docs/data/openapi.json (malickl/trend-radar). Pas de /tendances.
+// Contrat Data : docs/data/openapi.yaml (Forecastro 0.2).
+// Proxies /scan/* et /predict ci-dessous : ancienne API, à réécrire.
 function dataBaseUrl(): string {
   if (!DATA_AI_URL) {
     throw new Error('API Data non configurée (DATA_AI_URL)');
