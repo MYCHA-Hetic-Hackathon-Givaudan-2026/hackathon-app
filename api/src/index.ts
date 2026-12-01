@@ -447,10 +447,9 @@ const SUIVI_SELECT = `
   JOIN signaux sig ON sig.id = s.signal_id
 `;
 
-const AGENT_SYSTEM = `Tu es TrendRadar, assistant CMI Givaudan.
-Réponds en français, de façon courte et concrète (2 à 4 phrases).
-Tu aides à explorer des signaux de tendance (goût, texture, format, occasion).
-N'invente pas de scores numériques hors contexte fourni.`;
+const AGENT_SYSTEM = `Tu es ASTRA (TrendRadar), assistant CMI Givaudan.
+Réponds en français naturel en 2 à 3 phrases complètes, sans liste à puces ni markdown.
+Commence par le nom exact du ou des signaux retenus dans le contexte et cite leur pourcentage de confiance exact, sans rien inventer.`;
 
 const VEILLE_SYSTEM = `Analyste veille CMI TrendRadar. Note courte en français (3-5 phrases), sans markdown.`;
 
@@ -610,6 +609,226 @@ app.get('/api/suivis/:id/veilles', async (req, res) => {
   res.json(rows);
 });
 
+type AgentSignal = Pick<
+  SignalRow,
+  | 'id'
+  | 'nom'
+  | 'famille'
+  | 'domaine'
+  | 'profil'
+  | 'confiance_pct'
+  | 'pays'
+  | 'ce_qui_plait'
+  | 'veille_resume'
+  | 'matieres'
+>;
+
+const AGENT_STOPWORDS = new Set([
+  'les',
+  'des',
+  'une',
+  'pour',
+  'avec',
+  'sans',
+  'dans',
+  'sur',
+  'par',
+  'est',
+  'sont',
+  'etre',
+  'avoir',
+  'fait',
+  'faut',
+  'plus',
+  'moins',
+  'tres',
+  'tout',
+  'tous',
+  'toute',
+  'toutes',
+  'quel',
+  'quelle',
+  'quels',
+  'quelles',
+  'qui',
+  'que',
+  'quoi',
+  'dont',
+  'ou',
+  'comme',
+  'cette',
+  'cet',
+  'ces',
+  'mon',
+  'ton',
+  'son',
+  'nos',
+  'vos',
+  'leur',
+  'tendance',
+  'tendances',
+  'durable',
+  'durables',
+  'buzz',
+  'signal',
+  'signaux',
+  'sure',
+  'sures',
+  'sur',
+  'fiable',
+  'fiables',
+  'minimum',
+  'maximum',
+  'eviter',
+  'lie',
+  'liee',
+  'lies',
+  'liees',
+  'aux',
+  'moi',
+  'donne',
+  'montre',
+  'liste',
+  'trouve',
+  'cherche',
+  'pourquoi',
+  'comment',
+  'explique',
+  'compare',
+]);
+
+const AGENT_SYNONYMS: Record<string, string[]> = {
+  confiserie: ['desserts', 'sucre', 'biscuit', 'chocolat', 'bonbon'],
+  confiseries: ['desserts', 'sucre', 'biscuit', 'chocolat', 'bonbon'],
+  patisserie: ['desserts', 'brioche', 'gateau', 'biscuit'],
+  patisseries: ['desserts', 'brioche', 'gateau', 'biscuit'],
+  gateau: ['desserts'],
+  gateaux: ['desserts'],
+  dessert: ['desserts'],
+  boisson: ['boissons'],
+  parfum: ['parfum', 'olfactif'],
+  parfums: ['parfum', 'olfactif'],
+  fragrance: ['parfum', 'olfactif'],
+  epice: ['epices'],
+  fruit: ['fruits'],
+  graine: ['graines', 'noix'],
+};
+
+function normalizeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function selectAgentSignals(
+  message: string,
+  signaux: AgentSignal[],
+): AgentSignal[] {
+  const normMsg = normalizeText(message);
+  const named = signaux.filter((s) => normMsg.includes(normalizeText(s.nom)));
+  if (named.length > 0) return named.slice(0, 5);
+
+  const wantsBuzz = /\bbuzz\b/.test(normMsg);
+  const wantsDurable =
+    !wantsBuzz &&
+    /\b(tendance|tendances|durable|durables|sure|sures|fiable|fiables)\b/.test(
+      normMsg,
+    );
+  const pctMatch = message.match(/\b(\d{2,3})\s*%/);
+  const minPct = pctMatch ? Number(pctMatch[1]) : null;
+
+  let pool = signaux;
+  if (wantsBuzz) {
+    pool = pool.filter((s) => s.profil === 'buzz');
+  } else if (wantsDurable) {
+    pool = pool.filter((s) => s.profil === 'durable');
+  }
+  if (minPct != null && Number.isFinite(minPct)) {
+    const filtered = pool.filter((s) => s.confiance_pct >= minPct);
+    if (filtered.length > 0) pool = filtered;
+  }
+  if (pool.length === 0) pool = signaux;
+
+  const rawTokens = normMsg
+    .split(' ')
+    .filter(
+      (t) => t.length >= 3 && !/^\d+$/.test(t) && !AGENT_STOPWORDS.has(t),
+    );
+
+  const expanded = new Set<string>();
+  for (const token of rawTokens) {
+    expanded.add(token);
+    for (const syn of AGENT_SYNONYMS[token] ?? []) {
+      expanded.add(syn);
+    }
+  }
+
+  const wantsSingle =
+    /\b(la plus|le plus|meilleure?|numero 1|un seul|une seule)\b/.test(normMsg);
+  const limit = wantsSingle ? 1 : 3;
+
+  const byConfidence = (a: AgentSignal, b: AgentSignal) =>
+    b.confiance_pct - a.confiance_pct || a.id - b.id;
+
+  if (expanded.size === 0) {
+    return [...pool].sort(byConfidence).slice(0, limit);
+  }
+
+  const scoreRows = (rows: AgentSignal[]) => {
+    const scored = rows
+      .map((s) => {
+        const primary = normalizeText(
+          `${s.nom} ${s.ce_qui_plait} ${(s.matieres ?? []).join(' ')}`,
+        );
+        const secondary = normalizeText(
+          `${s.famille} ${s.domaine} ${s.pays} ${s.veille_resume}`,
+        );
+        let score = 0;
+        for (const token of expanded) {
+          if (primary.includes(token)) score += 3;
+          else if (secondary.includes(token)) score += 1;
+        }
+        return { signal: s, score };
+      })
+      .filter((item) => item.score > 0)
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          b.signal.confiance_pct - a.signal.confiance_pct ||
+          a.signal.id - b.signal.id,
+      );
+
+    if (scored.length === 0) return [];
+    const maxScore = scored[0].score;
+    return scored
+      .filter((item) => item.score === maxScore)
+      .map((item) => item.signal);
+  };
+
+  const scoredPool = scoreRows(pool);
+  if (scoredPool.length > 0) return scoredPool.slice(0, limit);
+
+  const scoredAll = scoreRows(signaux);
+  if (scoredAll.length > 0) return scoredAll.slice(0, limit);
+
+  return [...pool].sort(byConfidence).slice(0, limit);
+}
+
+function formatSignalsForPrompt(rows: AgentSignal[]): string {
+  return rows
+    .map((s, idx) => {
+      const profilLabel = s.profil === 'durable' ? 'tendance durable' : 'buzz';
+      const matieres = Array.isArray(s.matieres)
+        ? s.matieres.slice(0, 3).join(', ')
+        : '';
+      return `${idx + 1}. ${s.nom} (${profilLabel}, confiance ${s.confiance_pct} %, ${s.famille}, ${s.pays}) : ${s.ce_qui_plait}. Matières : ${matieres}.`;
+    })
+    .join('\n');
+}
+
 app.post('/api/agent/message', async (req, res) => {
   const message = String(req.body?.message ?? '').trim();
   if (!message) {
@@ -618,20 +837,27 @@ app.post('/api/agent/message', async (req, res) => {
   }
   const contextId = parsePositiveId(req.body?.signal_id);
 
-  const { rows: signaux } = await db.query<
-    Pick<SignalRow, 'id' | 'nom' | 'profil' | 'confiance_pct'>
-  >(
-    'SELECT id, nom, profil, confiance_pct FROM signaux ORDER BY length(nom) DESC, id',
+  const { rows: signaux } = await db.query<AgentSignal>(
+    `SELECT id, nom, famille, domaine, profil, confiance_pct, pays,
+            ce_qui_plait, veille_resume, matieres
+     FROM signaux
+     ORDER BY length(nom) DESC, id`,
   );
   const low = message.toLowerCase();
-  const named = signaux.find((s) => low.includes(s.nom.toLowerCase()));
-  const targetId = named?.id ?? contextId ?? null;
-  const target = targetId ? signaux.find((s) => s.id === targetId) : undefined;
-  const wantsVeille = /veille|surveill|suis|suivre|suivi/.test(low);
+  const normMsg = normalizeText(message);
+  const named = signaux.find((s) => normMsg.includes(normalizeText(s.nom)));
+  const contextSignal = contextId
+    ? signaux.find((s) => s.id === contextId)
+    : undefined;
+  const veilleTarget = named ?? contextSignal;
+  const wantsVeille =
+    /\b(veille|veilles|surveill\w*|suivre|suivi\w*|epingle\w*)\b|^suis\b|\bsuis\s+(ce|cette|le|la|l|un|une)\b/.test(
+      normMsg,
+    );
 
   try {
     if (wantsVeille) {
-      if (!target) {
+      if (!veilleTarget) {
         res.json({
           reply:
             'Sur quel signal ? Clique sur un point du globe, puis redemande-moi.',
@@ -639,17 +865,17 @@ app.post('/api/agent/message', async (req, res) => {
         });
         return;
       }
-      const suivi = await ensureSuiviForSignal(target.id);
+      const suivi = await ensureSuiviForSignal(veilleTarget.id);
       if (!suivi) {
         res.status(404).json({ error: 'Signal introuvable' });
         return;
       }
       if (suivi.has_veille) {
         res.json({
-          reply: `La veille est déjà active sur ${target.nom}. Je te remonte chaque nouvelle info dès qu’elle paraît.`,
+          reply: `La veille est déjà active sur ${veilleTarget.nom}. Je te remonte chaque nouvelle info dès qu’elle paraît.`,
           action: {
             type: 'focus' as const,
-            signal_id: target.id,
+            signal_id: veilleTarget.id,
             suivi_id: suivi.id,
           },
         });
@@ -657,10 +883,10 @@ app.post('/api/agent/message', async (req, res) => {
       }
       const veille = await createVeilleForSuivi(suivi);
       res.json({
-        reply: `C’est fait : veille activée sur ${target.nom}. Je surveille articles, lancements de produits et recherches, et je te préviens dès que la tendance bouge.`,
+        reply: `C’est fait : veille activée sur ${veilleTarget.nom}. Je surveille articles, lancements de produits et recherches, et je te préviens dès que la tendance bouge.`,
         action: {
           type: 'veille' as const,
-          signal_id: target.id,
+          signal_id: veilleTarget.id,
           suivi_id: suivi.id,
           veille,
         },
@@ -668,18 +894,44 @@ app.post('/api/agent/message', async (req, res) => {
       return;
     }
 
-    if (target) {
+    const isDirectLookup =
+      named != null &&
+      !low.includes('?') &&
+      !/\b(pourquoi|comment|explique|compare|detail|resume|origine|matiere)\b/.test(
+        normMsg,
+      ) &&
+      normMsg.split(' ').length <= 5;
+
+    if (isDirectLookup) {
       const profilLabel =
-        target.profil === 'durable' ? 'tendance durable' : 'buzz';
+        named.profil === 'durable' ? 'tendance durable' : 'buzz';
       res.json({
-        reply: `${target.nom} : ${profilLabel} selon le modèle, à ${target.confiance_pct} % de confiance. Je l’ai affiché sur le globe.`,
-        action: { type: 'focus' as const, signal_id: target.id },
+        reply: `${named.nom} : ${profilLabel} selon le modèle, à ${named.confiance_pct} % de confiance. Je l’ai affiché sur le globe.`,
+        action: { type: 'focus' as const, signal_id: named.id },
       });
       return;
     }
 
-    const reply = await ask(message, AGENT_SYSTEM);
-    res.json({ reply, action: null });
+    const relevant = selectAgentSignals(message, signaux);
+    const contextBlock = formatSignalsForPrompt(relevant);
+    const systemPrompt = `${AGENT_SYSTEM}\n\nSignaux disponibles :\n${contextBlock}`;
+    const reply = await ask(message, systemPrompt);
+
+    const normReply = normalizeText(reply);
+    const mentionedInReply =
+      relevant.find((s) => normReply.includes(normalizeText(s.nom))) ??
+      signaux.find((s) => normReply.includes(normalizeText(s.nom)));
+    const focusTarget =
+      named ??
+      mentionedInReply ??
+      (relevant.length === 1 ? relevant[0] : undefined);
+
+    res.json({
+      reply,
+      action: focusTarget
+        ? { type: 'focus' as const, signal_id: focusTarget.id }
+        : null,
+    });
   } catch (error) {
     res.status(aiErrorStatus(error)).json({
       error: error instanceof Error ? error.message : 'IA indisponible',
