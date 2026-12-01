@@ -51,9 +51,9 @@ npm run lint && npm run format:check && npm run build
 
 Une branche par ticket, depuis `develop` : `<type>/<n°issue>-<slug>` (`feature`, `fix`, `spike`, `chore`, `docs`, `hotfix`). La pull request vise `develop`, titre en Conventional Commits, corps selon [`docs/PULL_REQUEST_TEMPLATE.md`](docs/PULL_REQUEST_TEMPLATE.md), avec `Closes #N`. Fusion vers `develop` : squash. Fusion `develop` → `main` : merge commit. Pas de push direct sur `main` ni `develop`.
 
-| Dossier     | Contenu                                                               |
-| ----------- | --------------------------------------------------------------------- |
-| `api/`      | API Express, port 3000                                                |
-| `web/`      | Front Vite, port 5173                                                 |
-| `db/init/`  | Schéma et données de test, au premier démarrage de Postgres seulement |
-| `docs/adr/` | Décisions d'architecture                                              |
+| Dossier     | Contenu                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `api/`      | API Express, port 3000                                                                                              |
+| `web/`      | Front Vite, port 5173                                                                                               |
+| `db/init/`  | Schéma et données de test. Postgres les joue au premier démarrage ; `npm run db:ensure` rattrape un script manquant |
+| `docs/adr/` | Décisions d'architecture                                                                                            |
