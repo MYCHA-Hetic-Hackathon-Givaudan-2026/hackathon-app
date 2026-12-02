@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import pg from 'pg';
 
@@ -7,6 +10,10 @@ try {
 } catch {
   // Pas de .env : on garde l'environnement tel quel
 }
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Image Docker : /app/api/dist → /app/web/dist ; hors image : monolithe local
+const webDist = path.resolve(__dirname, '../../web/dist');
 
 const { DATABASE_URL, AI_BASE_URL, AI_MODEL, AI_API_KEY = '' } = process.env;
 // Base de l'API Data (Swagger sur /docs). Contrat : docs/data/openapi.yaml
@@ -938,6 +945,15 @@ app.post('/api/agent/message', async (req, res) => {
     });
   }
 });
+
+// Architecture A : l'API sert aussi le front construit (vite build → web/dist).
+// En dev, Vite sert le front ; web/dist n'existe souvent pas → on ne monte rien.
+if (existsSync(webDist)) {
+  app.use(express.static(webDist, { index: false }));
+  app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+    res.sendFile(path.join(webDist, 'index.html'));
+  });
+}
 
 // Sans adresse, Node écoute sur toutes les interfaces : joignable hors du conteneur
 app.listen(PORT, () => console.log(`API sur http://localhost:${PORT}`));
