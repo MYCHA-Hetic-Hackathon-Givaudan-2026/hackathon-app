@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AssistantPanel } from '../components/AssistantPanel';
-import { FiltersBar } from '../components/FiltersBar';
+import { FiltersBar, type RegionFilter } from '../components/FiltersBar';
 import { FollowMenu } from '../components/FollowMenu';
-import { GlobeCanvas } from '../components/GlobeCanvas';
+import { GlobeCanvas, type GlobeView } from '../components/GlobeCanvas';
 import { Header } from '../components/Header';
 import { SignalReport } from '../components/SignalReport';
 import { useTheme } from '../hooks/useTheme';
+import { CONTINENTS, continentOf } from '../lib/continents';
 import { drawOrb } from '../lib/globe/drawOrb';
 import { fetchSignaux, type Fenetre, type Signal } from '../lib/signaux';
 import {
@@ -22,6 +23,9 @@ import {
 /** Décale le globe quand le panneau rapport est ouvert. */
 const GLOBE_SHIFT_X = -120;
 
+/** Vue d'ensemble quand on quitte un filtre de région. */
+const WORLD_VIEW = { lon: 10, lat: 20, zoom: 1 } as const;
+
 type ExplorerPageProps = {
   focusAssistant?: boolean;
 };
@@ -37,6 +41,8 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   const [minConfiance, setMinConfiance] = useState(50);
   const [fenetre, setFenetre] = useState<Fenetre | null>(null);
   const [domaine, setDomaine] = useState<'all' | 'gout' | 'parfum'>('all');
+  const [region, setRegion] = useState<RegionFilter>('all');
+  const [globeView, setGlobeView] = useState<GlobeView | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [suivis, setSuivis] = useState<Suivi[]>([]);
   const [followMenuOpen, setFollowMenuOpen] = useState(false);
@@ -49,6 +55,15 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   const [chatOpen, setChatOpen] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const orbRef = useRef<HTMLCanvasElement>(null);
+
+  function pickRegion(next: RegionFilter) {
+    setRegion(next);
+    const c = CONTINENTS.find((x) => x.id === next);
+    setGlobeView((prev) => ({
+      ...(c ?? WORLD_VIEW),
+      key: (prev?.key ?? 0) + 1,
+    }));
+  }
 
   function showToast(msg: string) {
     setToast(msg);
@@ -125,11 +140,27 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
     return true;
   });
 
-  const visible = byDomaine.filter((s) =>
+  const byVerdict = byDomaine.filter((s) =>
     s.profil === 'durable' ? showDurable : showBuzz,
   );
-  const countDurable = byDomaine.filter((s) => s.profil === 'durable').length;
-  const countBuzz = byDomaine.filter((s) => s.profil === 'buzz').length;
+  const regionCounts: Record<RegionFilter, number> = {
+    all: byVerdict.length,
+    ...(Object.fromEntries(
+      CONTINENTS.map((c) => [
+        c.id,
+        byVerdict.filter((s) => continentOf(s.cc) === c.id).length,
+      ]),
+    ) as Record<(typeof CONTINENTS)[number]['id'], number>),
+  };
+  const byRegion =
+    region === 'all'
+      ? byDomaine
+      : byDomaine.filter((s) => continentOf(s.cc) === region);
+  const visible = byRegion.filter((s) =>
+    s.profil === 'durable' ? showDurable : showBuzz,
+  );
+  const countDurable = byRegion.filter((s) => s.profil === 'durable').length;
+  const countBuzz = byRegion.filter((s) => s.profil === 'buzz').length;
   const countGout = signaux.filter((s) => s.domaine !== 'Parfum').length;
   const countParfum = signaux.filter((s) => s.domaine === 'Parfum').length;
 
@@ -337,6 +368,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
               query={query}
               onSelect={setSelectedId}
               shiftX={reportOpen ? GLOBE_SHIFT_X : 0}
+              view={globeView}
               signalById={(id) => {
                 const fromList = signaux.find((s) => s.id === id);
                 if (fromList) {
@@ -374,27 +406,6 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
                 {followError}
               </p>
             ) : null}
-
-            <FiltersBar
-              showDurable={showDurable}
-              showBuzz={showBuzz}
-              onToggleDurable={() =>
-                setShowDurable((v) => (v && !showBuzz ? v : !v))
-              }
-              onToggleBuzz={() =>
-                setShowBuzz((v) => (v && !showDurable ? v : !v))
-              }
-              countDurable={countDurable}
-              countBuzz={countBuzz}
-              minConfiance={minConfiance}
-              onMinConfianceChange={setMinConfiance}
-              fenetre={fenetre}
-              onFenetreChange={setFenetre}
-              domaine={domaine}
-              onDomaineChange={setDomaine}
-              countGout={countGout}
-              countParfum={countParfum}
-            />
 
             {!chatOpen ? (
               <button
@@ -437,6 +448,30 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
               />
             ) : null}
           </div>
+
+          <FiltersBar
+            showDurable={showDurable}
+            showBuzz={showBuzz}
+            onToggleDurable={() =>
+              setShowDurable((v) => (v && !showBuzz ? v : !v))
+            }
+            onToggleBuzz={() =>
+              setShowBuzz((v) => (v && !showDurable ? v : !v))
+            }
+            countDurable={countDurable}
+            countBuzz={countBuzz}
+            minConfiance={minConfiance}
+            onMinConfianceChange={setMinConfiance}
+            fenetre={fenetre}
+            onFenetreChange={setFenetre}
+            domaine={domaine}
+            onDomaineChange={setDomaine}
+            countGout={countGout}
+            countParfum={countParfum}
+            region={region}
+            onRegionChange={pickRegion}
+            regionCounts={regionCounts}
+          />
 
           <div className="map-zone__footer">
             <span>

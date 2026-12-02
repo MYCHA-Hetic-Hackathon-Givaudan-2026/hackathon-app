@@ -16,6 +16,14 @@ type WorldTopology = Topology<{
   countries: GeometryCollection;
 }>;
 
+/** Recentrage demandé par la page (région) ; `key` change à chaque demande. */
+export type GlobeView = {
+  key: number;
+  lon: number;
+  lat: number;
+  zoom: number;
+};
+
 export type GlobeHover = {
   id: number;
   x: number;
@@ -28,6 +36,7 @@ type GlobeCanvasProps = {
   query?: string;
   onSelect: (id: number | null) => void;
   shiftX?: number;
+  view?: GlobeView | null;
   /** Infos signal pour le tooltip hover (nom, profil, conf…). */
   signalById?: (id: number) => {
     nom: string;
@@ -67,6 +76,7 @@ export function GlobeCanvas({
   query = '',
   onSelect,
   shiftX = 0,
+  view = null,
   signalById,
 }: GlobeCanvasProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -89,6 +99,7 @@ export function GlobeCanvas({
   const apiRef = useRef<{
     zoomBy: (f: number) => void;
     resetView: () => void;
+    flyTo: (lon: number, lat: number, z: number) => void;
   } | null>(null);
 
   const [hover, setHover] = useState<{
@@ -171,7 +182,7 @@ export function GlobeCanvas({
       hoverId = null;
     };
 
-    apiRef.current = { zoomBy, resetView };
+    apiRef.current = { zoomBy, resetView, flyTo };
 
     const onDown = (e: PointerEvent) => {
       setHover(null);
@@ -380,6 +391,10 @@ export function GlobeCanvas({
       canvas.removeEventListener('wheel', onWheel);
     };
   }, []);
+
+  useEffect(() => {
+    if (view) apiRef.current?.flyTo(view.lon, view.lat, view.zoom);
+  }, [view]);
 
   const hoverView = hover ? (signalById?.(hover.id) ?? null) : null;
 

@@ -1,5 +1,8 @@
 import { useState } from 'react';
+import { CONTINENTS, type ContinentId } from '../lib/continents';
 import type { Fenetre } from '../lib/signaux';
+
+export type RegionFilter = 'all' | ContinentId;
 
 export type FiltersBarProps = {
   showDurable: boolean;
@@ -16,6 +19,10 @@ export type FiltersBarProps = {
   onDomaineChange: (d: 'all' | 'gout' | 'parfum') => void;
   countGout: number;
   countParfum: number;
+  region: RegionFilter;
+  onRegionChange: (r: RegionFilter) => void;
+  /** Signaux par région, à filtres de verdict identiques. */
+  regionCounts: Record<RegionFilter, number>;
 };
 
 export function FiltersBar({
@@ -33,6 +40,9 @@ export function FiltersBar({
   onDomaineChange,
   countGout,
   countParfum,
+  region,
+  onRegionChange,
+  regionCounts,
 }: FiltersBarProps) {
   const [open, setOpen] = useState(false);
   const activeCount =
@@ -42,7 +52,7 @@ export function FiltersBar({
   const confPct = ((minConfiance - 50) * 2).toFixed(0);
 
   return (
-    <>
+    <div className="filter-bar">
       {open ? (
         <section className="filter-pop" aria-label="Filtres">
           <div className="filter-pop__head">
@@ -112,7 +122,7 @@ export function FiltersBar({
                 value={minConfiance}
                 onChange={(e) => onMinConfianceChange(Number(e.target.value))}
                 style={{
-                  background: `linear-gradient(90deg, var(--tr-accent-deep) 0%, var(--tr-accent) ${confPct}%, rgba(225,224,217,0.12) ${confPct}%)`,
+                  background: `linear-gradient(90deg, var(--tr-accent-deep) 0%, var(--tr-accent) ${confPct}%, var(--tr-track) ${confPct}%)`,
                 }}
               />
             </label>
@@ -152,31 +162,71 @@ export function FiltersBar({
         </section>
       ) : null}
 
-      <nav className="filter-dock" aria-label="Affichage">
-        <button
-          type="button"
-          className="tr-pill tr-pill--t"
-          aria-pressed={showDurable}
-          onClick={onToggleDurable}
+      <div className="filter-bar__row">
+        <div
+          className="filter-bar__group"
+          role="group"
+          aria-labelledby="filter-region-label"
         >
-          <span className="tr-pill__dot" aria-hidden="true" />
-          Tendances
-          <span className="tr-pill__cnt">{countDurable}</span>
-        </button>
-        <button
-          type="button"
-          className="tr-pill tr-pill--b"
-          aria-pressed={showBuzz}
-          onClick={onToggleBuzz}
+          <span className="tr-kicker" id="filter-region-label">
+            Région
+          </span>
+          <button
+            type="button"
+            className="tr-pill"
+            aria-pressed={region === 'all'}
+            onClick={() => onRegionChange('all')}
+          >
+            Toutes
+            <span className="tr-pill__cnt">{regionCounts.all}</span>
+          </button>
+          {CONTINENTS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className="tr-pill"
+              aria-pressed={region === c.id}
+              onClick={() => onRegionChange(region === c.id ? 'all' : c.id)}
+            >
+              {c.label}
+              <span className="tr-pill__cnt">{regionCounts[c.id]}</span>
+            </button>
+          ))}
+        </div>
+
+        <div
+          className="filter-bar__group"
+          role="group"
+          aria-labelledby="filter-verdict-label"
         >
-          <span className="tr-pill__diamond" aria-hidden="true" />
-          Buzz
-          <span className="tr-pill__cnt">{countBuzz}</span>
-        </button>
-        <span className="filter-dock__sep" aria-hidden="true" />
+          <span className="tr-kicker" id="filter-verdict-label">
+            Verdict
+          </span>
+          <button
+            type="button"
+            className="tr-pill tr-pill--t"
+            aria-pressed={showDurable}
+            onClick={onToggleDurable}
+          >
+            <span className="tr-pill__dot" aria-hidden="true" />
+            Tendances
+            <span className="tr-pill__cnt">{countDurable}</span>
+          </button>
+          <button
+            type="button"
+            className="tr-pill tr-pill--b"
+            aria-pressed={showBuzz}
+            onClick={onToggleBuzz}
+          >
+            <span className="tr-pill__diamond" aria-hidden="true" />
+            Buzz
+            <span className="tr-pill__cnt">{countBuzz}</span>
+          </button>
+        </div>
+
         <button
           type="button"
-          className="tr-pill"
+          className="tr-pill filter-bar__more"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
         >
@@ -194,12 +244,12 @@ export function FiltersBar({
             <circle cx="16" cy="7" r="2" />
             <circle cx="10" cy="17" r="2" />
           </svg>
-          Filtres
+          Plus de filtres
           {activeCount > 0 ? (
             <span className="tr-pill__badge">{activeCount}</span>
           ) : null}
         </button>
-      </nav>
-    </>
+      </div>
+    </div>
   );
 }
