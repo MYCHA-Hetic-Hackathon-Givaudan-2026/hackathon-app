@@ -3,6 +3,7 @@
 - Statut : **proxies monolithe alignés sur Forecastro 0.2** (globe toujours sur le seed)
 - Date : 2026-12-02
 - Sources : [MYCHA trend-radar](https://github.com/MYCHA-Hetic-Hackathon-Givaudan-2026/trend-radar) (`docs/API.md`, `forecastro/api.py`), [`openapi.yaml`](./openapi.yaml), monolithe [`../../openapi.yaml`](../../openapi.yaml)
+- Branchement du front : [`branchement-front.md`](./branchement-front.md)
 
 ## Contexte
 
@@ -11,27 +12,27 @@ L’API Data **Forecastro 0.2** (repo `trend-radar`) a remplacé l’ancienne su
 | Rôle                          | Contrat / route                                                                                                                                                 |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Data (amont)                  | [`openapi.yaml`](./openapi.yaml) — `/health`, `/prediction`, `/veille`, `/forecast`, `/forecast/{id}`, `/resultat/{mot_cle}`, `/sujets`, `/ecartes`, `/cycle/*` |
-| Proxy monolithe (code actuel) | `GET /api/data/health`, `POST /api/prediction`, `POST /api/forecast`, `GET /api/forecast/{id}`, `GET /api/sujets`, `GET /api/resultat/{mot_cle}` |
+| Proxy monolithe (code actuel) | `GET /api/data/health`, `POST /api/prediction`, `POST /api/forecast`, `GET /api/forecast/{id}`, `GET /api/sujets`, `GET /api/resultat/{mot_cle}`                |
 | Globe (schéma monolithe)      | `GET /api/signaux` → schéma `Signal` (seed SQL démo)                                                                                                            |
 
 **Règle** : pas de faux scores. On ne mappe pas `prediction.score` (Ridge, signe = classe) vers `confiance_pct` (0–100). On ne renomme pas `tendance` en `durable` sans table d’équivalence explicite. Les KPI de veille Data ne sont pas inventés côté monolithe.
 
 ## Routes Data 0.2
 
-| Data (Forecastro)          | Payant | Proxy monolithe                                      |
-| -------------------------- | ------ | ---------------------------------------------------- |
+| Data (Forecastro)          | Payant | Proxy monolithe                                         |
+| -------------------------- | ------ | ------------------------------------------------------- |
 | `GET /health`              | non    | `GET /api/data/health` (`status`, `modele`, `en_cours`) |
-| `POST /prediction`         | non    | `POST /api/prediction` (202, poll client)            |
-| `POST /veille`             | oui    | pas proxifié (hors démo)                             |
-| `POST /forecast`           | oui    | `POST /api/forecast` (202, poll client)              |
-| `GET /forecast/{id}`       | non    | `GET /api/forecast/{id}`                             |
-| `GET /resultat/{mot_cle}`  | non    | `GET /api/resultat/{mot_cle}`                        |
-| `GET /sujets`              | non    | `GET /api/sujets`                                    |
-| `GET /ecartes`             | non    | pas proxifié                                         |
-| `POST /cycle/lundi\|jeudi` | oui    | pas proxifié (ops)                                   |
-| `GET /scan/latest`         | —      | retiré                                               |
-| `POST /predict`            | —      | retiré, remplacé par `/api/prediction`               |
-| `GET /scan/status`         | —      | retiré                                               |
+| `POST /prediction`         | non    | `POST /api/prediction` (202, poll client)               |
+| `POST /veille`             | oui    | pas proxifié (hors démo)                                |
+| `POST /forecast`           | oui    | `POST /api/forecast` (202, poll client)                 |
+| `GET /forecast/{id}`       | non    | `GET /api/forecast/{id}`                                |
+| `GET /resultat/{mot_cle}`  | non    | `GET /api/resultat/{mot_cle}`                           |
+| `GET /sujets`              | non    | `GET /api/sujets`                                       |
+| `GET /ecartes`             | non    | pas proxifié                                            |
+| `POST /cycle/lundi\|jeudi` | oui    | pas proxifié (ops)                                      |
+| `GET /scan/latest`         | —      | retiré                                                  |
+| `POST /predict`            | —      | retiré, remplacé par `/api/prediction`                  |
+| `GET /scan/status`         | —      | retiré                                                  |
 
 `DATA_AI_URL` pointe vers la base Forecastro (ex. `http://127.0.0.1:8001`). Un seul calcul à la fois côté Data (`409`). Les `POST` répondent `202` + `{id, suivi}` ; il faut poller `GET /forecast/{id}`.
 
