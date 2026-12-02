@@ -6,6 +6,8 @@ import pg from 'pg';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
+// Image Docker : /app/api/dist → /app/web/dist ; hors image : monolithe local
+const webDist = path.resolve(__dirname, '../../web/dist');
 
 /** Charge un fichier KEY=VALUE. `override` remplace les clés déjà présentes. */
 function loadEnvFile(filePath: string, override = false): void {
