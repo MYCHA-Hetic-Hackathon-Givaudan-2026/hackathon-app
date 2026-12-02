@@ -6,9 +6,9 @@ info:
     name: UNLICENSED
   description: >
     Contrat HTTP de l'API du monolithe hackathon-app.
-    Santé, ressource d'exemple « questions », proxies Data
-    (`/api/scan/latest`, `/api/predict`, `/api/scan/status`, … —
-    proxies transitoires : l'amont Forecastro 0.2 a changé de routes),
+    Santé, ressource d'exemple « questions », proxies Data Forecastro 0.2
+    (`/api/data/health`, `/api/prediction`, `/api/forecast`, `/api/sujets`,
+    `/api/resultat/{mot_cle}`),
     seed démo TrendRadar `/api/signaux` (profil, géo, confiance),
     suivis persistés `/api/suivis`, veilles append-only via `ask()`,
     et agent conversationnel `/api/agent/message`.
@@ -109,7 +109,7 @@ paths:
       description: >
         Proxy vers GET /health de Forecastro (trend-radar).
         Contrat amont : docs/data/openapi.yaml. Base : DATA_AI_URL.
-        Réponse amont 0.2 : status, modele, en_cours (schéma monolithe DataHealth encore ancien).
+        Réponse attendue : status, modele, en_cours.
       responses:
         '200':
           description: Data joignable
@@ -131,24 +131,46 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: API Data non configurée (DATA_AI_URL)
-  /api/scan/latest:
-    get:
-      operationId: getScanLatest
-      summary: Dernier scan Data (proxy)
+  /api/prediction:
+    post:
+      operationId: postPrediction
+      summary: Lance une prédiction Forecastro (proxy)
       description: >
-        Proxy transitoire vers GET /scan/latest (ancienne API Data).
-        Forecastro 0.2 n'expose plus cette route — à retirer au profit de
-        /sujets, /resultat/{mot_cle} ou /forecast (docs/data/openapi.yaml).
-        Ne remplace pas GET /api/signaux (seed monolithe pour le globe).
+        Proxy vers POST /prediction. Répond 202 + {id, suivi}.
+        Le client interroge ensuite GET /api/forecast/{id}.
+        prediction.score est un score Ridge, pas une confiance : ne pas le
+        convertir en confiance_pct.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForecastroPredictionIn'
+            example:
+              mot_cle: banana bread latte
+              categorie: beverage
+              refaire: false
       responses:
-        '200':
-          description: Scan disponible
+        '202':
+          description: Calcul démarré
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ScanLatest'
-        '404':
-          description: Aucun scan côté Data
+                $ref: '#/components/schemas/TacheAcceptee'
+        '400':
+          description: Corps invalide côté monolithe
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Un calcul est déjà en cours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Mot-clé refusé par Forecastro
           content:
             application/json:
               schema:
@@ -167,55 +189,50 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: API Data non configurée (DATA_AI_URL)
-  /api/predict:
+  /api/forecast:
     post:
-      operationId: postPredict
-      summary: Prédiction Data pour un sujet (proxy)
+      operationId: postForecast
+      summary: Prédiction puis veille Forecastro (proxy, payant)
       description: >
-        Proxy vers POST /predict. Corps et query `last`/`since` transmis tels quels.
-      parameters:
-        - name: last
-          in: query
-          required: false
-          schema:
-            type: string
-            pattern: '^[0-9]{6}$'
-        - name: since
-          in: query
-          required: false
-          schema:
-            type: string
-            pattern: '^[0-9]{6}$'
+        Proxy vers POST /forecast. Répond 202 + {id, suivi}.
+        Poller GET /api/forecast/{id}. Ne remplace pas le seed du globe.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PredictIn'
+              $ref: '#/components/schemas/ForecastroForecastIn'
             example:
-              title: Maritozzo
-              category: Desserts
+              mot_cle: banana bread latte
+              categorie: beverage
+              mode: standard
       responses:
-        '200':
-          description: Prédiction (label peut être null)
+        '202':
+          description: Calcul démarré
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PredictOut'
+                $ref: '#/components/schemas/TacheAcceptee'
         '400':
-          description: Corps invalide (title manquant)
+          description: Corps invalide côté monolithe
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '404':
-          description: Page Wikipédia introuvable côté Data
+        '409':
+          description: Un calcul est déjà en cours
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Mot-clé refusé par Forecastro
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '502':
-          description: Data indisponible
+          description: Data indisponible ou corps inattendu
           content:
             application/json:
               schema:
@@ -226,20 +243,102 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-  /api/scan/status:
+  /api/forecast/{id}:
     get:
-      operationId: getScanStatus
-      summary: État du scan Data (proxy)
-      description: Proxy vers GET /scan/status.
+      operationId: getForecast
+      summary: Suivi d'un calcul Forecastro (proxy)
+      description: >
+        Proxy vers GET /forecast/{id}. statut vaut en_cours, termine ou erreur.
+        Le poll est fait par le client, pas par un blocage du worker.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
       responses:
         '200':
-          description: État
+          description: État de la tâche
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ScanStatus'
+                $ref: '#/components/schemas/Tache'
+        '404':
+          description: Identifiant inconnu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '502':
-          description: Data indisponible
+          description: Data indisponible ou corps inattendu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: DATA_AI_URL n'est pas configurée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/sujets:
+    get:
+      operationId: listSujets
+      summary: Sujets suivis par Forecastro (proxy)
+      description: >
+        Proxy vers GET /sujets. Liste brute, non géolocalisée.
+        Ne remplace pas GET /api/signaux.
+      responses:
+        '200':
+          description: Liste éventuellement vide
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SujetResume'
+        '502':
+          description: Data indisponible ou corps inattendu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: DATA_AI_URL n'est pas configurée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/resultat/{mot_cle}:
+    get:
+      operationId: getResultat
+      summary: Dernier résultat Forecastro d'un mot-clé (proxy)
+      description: >
+        Proxy vers GET /resultat/{mot_cle}. Corps Resultat ou sujet écarté,
+        transmis tel quel. prediction.score n'est pas une confiance_pct.
+      parameters:
+        - name: mot_cle
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: Résultat enregistré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForecastroResultat'
+        '404':
+          description: Aucun résultat pour ce mot-clé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Data indisponible ou corps inattendu
           content:
             application/json:
               schema:
@@ -256,7 +355,7 @@ paths:
       summary: Liste les signaux démo TrendRadar
       description: >
         Seed démo monolithe (45 signaux). Schéma `Signal` (noms monolithe).
-        Pour le payload Data brut, utiliser GET /api/scan/latest.
+        Le payload Data brut est GET /api/sujets ou GET /api/resultat/{mot_cle}.
         Écarts de champs : docs/data/alignement-contrat-signaux.md.
         Pas de faux scores : on n'invente pas de mapping statut/croissance.
       parameters:
@@ -674,134 +773,134 @@ components:
     DataHealth:
       type: object
       additionalProperties: false
-      required: [status, model_version, k, model]
+      required: [status, modele, en_cours]
       properties:
         status:
           type: string
-        model_version:
-          type: string
-        k:
-          type: integer
-        model:
-          type: string
-    DataLabel:
-      type: string
-      enum: ['Tendance durable', Buzz]
-    Ym:
-      type: string
-      pattern: '^[0-9]{6}$'
-      description: Mois AAAAMM
-    ScanRow:
-      type: object
-      additionalProperties: true
-      required: [title, group, t0, proba_tendance, label, verdict_verifiable_le]
-      properties:
-        title:
-          type: string
-        group:
-          type: string
-        t0:
-          $ref: '#/components/schemas/Ym'
-        proba_tendance:
-          type: number
-          minimum: 0
-          maximum: 1
-        label:
-          $ref: '#/components/schemas/DataLabel'
-        verdict_verifiable_le:
-          $ref: '#/components/schemas/Ym'
-        exclu_raison:
-          type: [string, 'null']
-        growth_since_t0:
-          type: number
-        demo_fictif:
+          enum: [ok]
+        modele:
           type: boolean
-        domaine:
-          type: string
-        country:
-          type: string
-        lat:
-          type: number
-        lon:
-          type: number
-        element_cle:
-          type: string
-        matieres_premieres:
-          type: array
-          items:
-            type: string
-        date_prediction:
-          $ref: '#/components/schemas/Ym'
-        veille:
-          type: object
-          additionalProperties: true
-    ScanLatest:
-      type: object
-      additionalProperties: true
-      required: [file, last_month, n, rows]
-      properties:
-        file:
-          type: string
-        last_month:
-          $ref: '#/components/schemas/Ym'
-        n:
-          type: integer
-        rows:
-          type: array
-          items:
-            $ref: '#/components/schemas/ScanRow'
-        demo_fictif:
+          description: True si le modèle Forecastro est chargé
+        en_cours:
           type: boolean
-        avertissement:
-          type: string
-        source_reelle:
-          type: string
-    PredictIn:
+          description: True si un calcul occupe le verrou Data
+    ForecastroCategorie:
+      type: string
+      enum: [food, beverage]
+    ForecastroPredictionIn:
       type: object
       additionalProperties: false
-      required: [title]
+      required: [mot_cle]
       properties:
-        title:
+        mot_cle:
           type: string
-          minLength: 1
-        category:
-          type: string
-        group:
-          type: string
-    PredictOut:
-      type: object
-      additionalProperties: true
-      required: [title, group, last_month, series]
-      properties:
-        title:
-          type: string
-        group:
-          type: string
-        last_month:
-          $ref: '#/components/schemas/Ym'
-        series:
-          type: object
-          additionalProperties: true
-        t0:
-          type: [string, 'null']
-        label:
-          type: [string, 'null']
-        proba_tendance:
-          type: [number, 'null']
-        message:
-          type: string
-    ScanStatus:
-      type: object
-      additionalProperties: true
-      properties:
-        running:
+          minLength: 2
+          maxLength: 80
+        categorie:
+          $ref: '#/components/schemas/ForecastroCategorie'
+        refaire:
           type: boolean
-        progress:
+          default: false
+    ForecastroForecastIn:
+      type: object
+      additionalProperties: false
+      required: [mot_cle]
+      properties:
+        mot_cle:
+          type: string
+          minLength: 2
+          maxLength: 80
+        categorie:
+          $ref: '#/components/schemas/ForecastroCategorie'
+        mode:
+          type: string
+          enum: [standard, large]
+          default: standard
+    TacheAcceptee:
+      type: object
+      additionalProperties: false
+      required: [id, suivi]
+      properties:
+        id:
+          type: string
+        suivi:
+          type: string
+          description: Chemin relatif amont, ex. /forecast/{id}
+    Tache:
+      type: object
+      additionalProperties: true
+      required: [statut, mot_cle]
+      properties:
+        statut:
+          type: string
+          enum: [en_cours, termine, erreur]
+        mot_cle:
+          type: string
+        etape:
+          type: string
+        erreur:
+          type: string
+        resultat:
+          $ref: '#/components/schemas/ForecastroResultat'
+    ForecastroPrediction:
+      type: object
+      additionalProperties: true
+      required: [label, score, t0, fenetre]
+      properties:
+        label:
+          type: string
+          enum: [buzz, tendance]
+        score:
+          type: number
+          description: >
+            Score Ridge. Positif = buzz, négatif = tendance.
+            Ce n'est pas une probabilité ni une confiance_pct.
+        t0:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}$'
+        fenetre:
+          type: string
+    ForecastroResultat:
+      type: object
+      additionalProperties: true
+      description: >
+        Corps transmis tel quel. Soit un résultat (sujet, prediction),
+        soit un sujet écarté (ecarte, raison). Pas de mapping vers Signal.
+      properties:
+        sujet:
+          type: string
+        categorie:
+          $ref: '#/components/schemas/ForecastroCategorie'
+        detecte_le:
+          type: string
+          format: date
+        prediction:
+          $ref: '#/components/schemas/ForecastroPrediction'
+        ecarte:
+          type: boolean
+        raison:
+          type: string
+    SujetResume:
+      type: object
+      additionalProperties: true
+      required: [sujet, categorie, label, t0, detecte_le]
+      properties:
+        sujet:
+          type: string
+        categorie:
+          $ref: '#/components/schemas/ForecastroCategorie'
+        label:
+          type: string
+          enum: [buzz, tendance]
+        t0:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}$'
+        detecte_le:
+          type: string
+          format: date
+        dernier_releve:
           type: [string, 'null']
-        error:
-          type: [string, 'null']
-        result:
-          type: [object, 'null']
+          format: date
     Signal:
       type: object
       additionalProperties: false
@@ -843,8 +942,8 @@ components:
         croissance_pct:
           type: [number, 'null']
           description: >
-            Legacy seed ; l'API Data n'expose plus croissance_pct
-            (voir growth_since_t0 sur ScanRow). Rester null — ne pas inventer.
+            Legacy seed. Forecastro n'expose pas croissance_pct.
+            Rester null — ne pas inventer.
         statut_data:
           type: [string, 'null']
           enum: ['émergent', stable, en baisse, null]

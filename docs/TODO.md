@@ -19,8 +19,8 @@ Légende : `[ ]` à faire · `[~]` en cours / PR ouverte · `[x]` fait sur `deve
 
 ## Data / API
 
-- [~] Aligner proxies monolithe sur trend-radar v1 (`/scan/latest`, `/predict`, …) — **PR #29** (obsolète côté amont)
-- [ ] Réécrire proxies sur Forecastro 0.2 (`/prediction`, `/forecast` + poll, retrait scan/predict) — ticket dédié
+- [x] Proxies Forecastro 0.2 (`/api/prediction`, `/api/forecast` + poll client, retrait scan/predict) — #42
+- [x] Décision confirmée : globe = seed ; pas d’adaptateur `Resultat` → `Signal` sans ticket explicite
 - [ ] Décision confirmée : globe = seed ; pas d’adaptateur `Resultat` → `Signal` sans ticket explicite
 - [ ] Adaptateur **`Resultat` → `Signal`** (si un jour le globe quitte le seed ; pas de faux `confiance_pct`)
 - [ ] Filtrer `exclu_raison !== null` avant affichage globe

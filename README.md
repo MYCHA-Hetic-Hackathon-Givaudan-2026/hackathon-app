@@ -1,6 +1,6 @@
 # hackathon-app
 
-**Lien public :** _à renseigner après le déploiement Render_ (`https://….onrender.com`) — procédure : [`docs/deploy-render-neon.md`](docs/deploy-render-neon.md).
+**Lien public :** [https://hackathon-app-o1ly.onrender.com](https://hackathon-app-o1ly.onrender.com) — procédure : [`docs/deploy-render-neon.md`](docs/deploy-render-neon.md).
 
 Monolithe du hackathon HETIC × Givaudan 2026, dépôt [`MYCHA-Hetic-Hackathon-Givaudan-2026/hackathon-app`](https://github.com/MYCHA-Hetic-Hackathon-Givaudan-2026/hackathon-app).
 Il donne à toute l'organisation le même poste de travail : API, front, PostgreSQL et un modèle local.
@@ -41,7 +41,7 @@ Vérifier la base et l'API :
 curl -s localhost:3000/api/health
 ```
 
-La réponse contient `"status":"ok"`. Sans `DATA_AI_URL` dans `api/.env`, les questions et `/api/signaux` fonctionnent ; les proxies Data répondent 503. Le contrat amont Forecastro 0.2 est dans `docs/data/openapi.yaml` ; les proxies `/api/scan/*` et `/api/predict` sont transitoires. Les secrets restent dans `api/.env`, jamais dans git.
+La réponse contient `"status":"ok"`. Sans `DATA_AI_URL` dans `api/.env`, les questions et `/api/signaux` fonctionnent ; les proxies Data répondent 503. Le contrat amont Forecastro 0.2 est dans `docs/data/openapi.yaml` ; le monolithe le relaie via `/api/prediction`, `/api/forecast`, `/api/sujets` et `/api/resultat/{mot_cle}`. Le globe reste sur le seed. Les secrets restent dans `api/.env`, jamais dans git.
 
 Contrôles, les mêmes que la CI :
 
