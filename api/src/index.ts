@@ -20,7 +20,20 @@ const { DATABASE_URL, AI_BASE_URL, AI_MODEL, AI_API_KEY = '' } = process.env;
 const { DATA_AI_URL } = process.env;
 const PORT = Number(process.env.PORT ?? 3000);
 
-const db = new pg.Pool({ connectionString: DATABASE_URL });
+/** Neon (et tout hôte avec sslmode=require) exige TLS ; le Pool local Docker non. */
+function poolConfig(connectionString: string | undefined): pg.PoolConfig {
+  if (!connectionString) return {};
+  const needsSsl =
+    /[?&]sslmode=require\b/i.test(connectionString) ||
+    /\.neon\.tech\b/i.test(connectionString) ||
+    process.env.PGSSLMODE === 'require';
+  return {
+    connectionString,
+    ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+  };
+}
+
+const db = new pg.Pool(poolConfig(DATABASE_URL));
 const app = express();
 app.use(express.json());
 

@@ -15,7 +15,18 @@ try {
 const databaseUrl =
   process.env.DATABASE_URL ?? 'postgres://app:app@db:5432/app';
 
-const client = new pg.Client({ connectionString: databaseUrl });
+function clientConfig(connectionString) {
+  const needsSsl =
+    /[?&]sslmode=require\b/i.test(connectionString) ||
+    /\.neon\.tech\b/i.test(connectionString) ||
+    process.env.PGSSLMODE === 'require';
+  return {
+    connectionString,
+    ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+  };
+}
+
+const client = new pg.Client(clientConfig(databaseUrl));
 
 function unique(values) {
   return [...new Set(values)];
