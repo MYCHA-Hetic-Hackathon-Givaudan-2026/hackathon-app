@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getLocationSnapshot } from './lib/navigate';
+import { DemoBanner } from './components/DemoBanner';
 import { ExplorerPage } from './pages/ExplorerPage';
 import { LandingPage } from './pages/LandingPage';
 
@@ -12,11 +13,19 @@ export function App() {
     return () => window.removeEventListener('popstate', sync);
   }, []);
 
-  if (path === '/explorer') {
-    const params = new URLSearchParams(search);
-    const focusAssistant = params.get('assistant') === '1';
-    return <ExplorerPage focusAssistant={focusAssistant} />;
-  }
+  const page =
+    path === '/explorer' ? (
+      <ExplorerPage
+        focusAssistant={new URLSearchParams(search).get('assistant') === '1'}
+      />
+    ) : (
+      <LandingPage />
+    );
 
-  return <LandingPage />;
+  return (
+    <>
+      <DemoBanner />
+      {page}
+    </>
+  );
 }

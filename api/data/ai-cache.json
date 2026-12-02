@@ -1,0 +1,78 @@
+{
+  "prompt_version": "1",
+  "model": "qwen2.5:0.5b",
+  "entries": {
+    "28e5086aab96213ec37b96fb35b1eb789e5d6e5a11407a20d41031375bf81ebf": {
+      "kind": "agent",
+      "input": "Quelle est la tendance la plus sûre ?",
+      "text": "La tendance la plus sûre est celle de \"Thekua\" (Buzz, confiance 99%, Desserts, Inde). C'est un biscuit croquant au jaggery et à la noix de coco qui a une confiance de 99%.",
+      "generated_at": "2026-12-02T15:24:14.011Z"
+    },
+    "65b21b49a50b0bef374746c3f07b842e86b33e4eef072b9786daa3e012ddb656": {
+      "kind": "agent",
+      "input": "Une tendance liée à l’huile de coco",
+      "text": "La tendance durable du thème \"huile de coco\" est principalement associée aux desserts et au sucre, avec des produits comme le \"cocoa powder\", qui est un produit d'huile de coco. Cela pourrait inclure des bonbons, des gâteaux, des crèmes ou des pâtisseries conçues avec du sucre et de la huile de coco.",
+      "generated_at": "2026-12-02T15:24:30.329Z"
+    },
+    "3a6ab5c355e44c63421e206c8e35a6bceec00fd6361f4e702689057b5ce9ba7b": {
+      "kind": "agent",
+      "input": "Une confiserie sûre à 80 % minimum",
+      "text": "Le biscuit croquant au jaggery et à la noix de coco est un excellent choix pour une confiserie sûre à 80 % minimum. Il comporte des matières comme le jaggery, le farine de blé, l'noix de coco, ce qui assure un bon rapport qualité-prix.",
+      "generated_at": "2026-12-02T15:24:38.012Z"
+    },
+    "ea2f28caebf7d87b147ac7a0c02874fa2a6a18388390959765e986b5df86fe71": {
+      "kind": "agent",
+      "input": "Quels buzz faut-il éviter ?",
+      "text": "Pour éviter les buzz, il est recommandé de choisir des produits qui ont un taux de confiance élevé (95 % ou plus) pour les matières premières et des aliments qui sont sûrs pour l'ensemble du corps. Cela inclut les produits alimentaires comme le sucre, la farine de blé, les noix de coco, les pommes, les fruits confits, etc.",
+      "generated_at": "2026-12-02T15:24:45.323Z"
+    },
+    "d22a5471a0a9046a3843e1b86f0fbcc7534ade0f32b8839e66c99d1aa44407fc": {
+      "kind": "agent",
+      "input": "Explique pourquoi Maritozzo est une tendance durable",
+      "text": "Maritozzo est une tendance durable car il s'agit d'une pâte de fromage fondante parfumée à l'eau de fleur d'oranger. Cette pâte est conçue pour offrir un goût sucré, légèrement caramélisé et apaisant, tout en étant hydratante et facile à manger. Les matières premières utilisées sont des farines de blé, une crème fraîche, et une vanille, ce qui rend le fromage fondant parfaitement adapté pour cette pâte. Leur confiance est élevée au-dessus de 96%, reflétant leur qualité en matière de saveur et de texture.",
+      "generated_at": "2026-12-02T15:25:05.772Z"
+    },
+    "ea6999a92bf57b992fd60dd8f2523fd447dc0ee07576061c1b46a3dcd8c2b639": {
+      "kind": "agent",
+      "input": "Pourquoi Thekua est classé buzz ?",
+      "text": "Thekua est reconnu comme un signe de confiance élevée avec une confiance 99% en matière de matières premières, ce qui soulève l'importance du choix des produits. C'est un signe important pour les consommateurs et les entreprises qui cherchent à s'assurer que leur produit est de qualité.",
+      "generated_at": "2026-12-02T15:25:12.401Z"
+    },
+    "2bb083d3ca761b628c7f5b4b2a62154620422b31496ca294f7cb56c2602df67d": {
+      "kind": "agent",
+      "input": "Compare Monoï oil et Polianthes tuberosa",
+      "text": "La monoï oil est un produit d'huile de tournesol, tandis que l'opium est un produit d'huile de pétale. Ces deux produits sont associés à des substances chimiques qui peuvent être toxiques ou dangereuses si ingérées en grande quantité.",
+      "generated_at": "2026-12-02T15:25:16.471Z"
+    },
+    "f92b85b35f137dcccd16c1593f4e2cfec18355de1e6b12162fb6ef56310324ef": {
+      "kind": "veille",
+      "input": "Maritozzo",
+      "text": "Voici une note courte sur le dessin de la marque Maritozzo :\n\n1. **Désirabilité**: La brioche est tout à fait délicieuse et suggère un bon goût.\n2. **Contraste**: L'angle est assez clair, avec des couleurs qui résonnent bien avec l'identité de la marque.\n3. **Fonctionnalité**: Le dessin semble être conçu pour une utilisation quotidienne, ce qui est courant chez les marques d'équipes.\n4. **Contrôle**: Il s'agit d'un modèle de brioche, donc il n'y a pas de contrôles visuels spécifiques à l'attention du consommateur.\n\nCette note se termine avec une note courte (3-5 phrases) sans markdown.",
+      "generated_at": "2026-12-02T15:25:42.760Z"
+    },
+    "e8b59b42a00414071df91b61fc94fbcc86d92f5931339dc11972bac6190321af": {
+      "kind": "veille",
+      "input": "Monoï oil",
+      "text": "Voici une note courte en français (3-5 phrases) sur \"Monoï oil\" :\n\n1. Olfactif : L'odeur solaire est de fleur de tiaré macérée dans l'huile de coco.\n2. Matières : Fleur de tiaré, Huile de coco, Gardénia, Salicylate de benzyle.\n3. Profil durable : Le produit a une confiance 77%.\n4. Profile : L'odeur est solaire et éthique, avec des plantes naturelles.\n5. Angle : L'odeur est propice à l'apport d'huile de coco pour un produit purifiant.",
+      "generated_at": "2026-12-02T15:26:37.940Z"
+    },
+    "221eb6db0b8cf82e97393bcbd0211180175afc43206d12e7a63b89c77a776144": {
+      "kind": "veille",
+      "input": "Thekua",
+      "text": "- **Biscuit Croquant**: Un délicieux biscuit croquant au jaggery et à la noix de coco.\n- **Matières**: Jaggery, farine de blé, noix de coco, fenouil.",
+      "generated_at": "2026-12-02T15:27:01.742Z"
+    },
+    "48459f231f3c111886197dd404c9cad1a788385a354885f739fbd92f60dcd0e7": {
+      "kind": "veille",
+      "input": "Polianthes tuberosa",
+      "text": "Veille du jour sur \"Polianthes tuberosa\" (Olfactif, Mexique, profil durable, confiance 83%). \n\nAngle : L'odeur florale blanche, crémeuse et capiteuse de la tubéreuse.\n\nMatières : Absolue de tubéreuse, Salicylate de méthyle, Jasmin, Ylang-ylang.",
+      "generated_at": "2026-12-02T15:27:38.878Z"
+    },
+    "6317b08beabb6cd42a8718f790846ba14f55137e0e30196d61326c65d9d2cee4": {
+      "kind": "veille",
+      "input": "Halawet el jibn",
+      "text": "Voici une note courte en français (3-5 phrases) sur le profil \"Halawet el jibn\" (Desserts, Liban, profil durable, confiance 87%):\n\n1. **Détails du produit** : La pâte de fromage fondante parfumée à l'eau de fleur d'oranger est un excellent choix pour le dessert \"Halawet el jibn\".\n\n2. **Matières principales** : Les semoules, le Fromage akkawi et l'Eau de fleur d'oranger sont les principales composantes du produit.\n\n3. **Conçue par** : La pâte est confectionnée à partir de semoule et Fromage akkawi, tandis que l'Eau de fleur d'oranger est ajoutée pour un mélange délicieux.\n\n4. **Détails sur la qualité** : Le profil \"Halawet el jibn\" a une confiance 87%, ce qui indique qu'il",
+      "generated_at": "2026-12-02T15:30:43.276Z"
+    }
+  }
+}

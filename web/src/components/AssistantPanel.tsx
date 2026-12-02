@@ -10,7 +10,11 @@ const SUGGESTIONS = [
   'Quels buzz faut-il éviter ?',
 ];
 
-type ChatMsg = { role: 'user' | 'assistant'; text: string };
+type ChatMsg = {
+  role: 'user' | 'assistant';
+  text: string;
+  source?: 'cache' | 'direct';
+};
 
 type AssistantPanelProps = {
   focusOnMount?: boolean;
@@ -38,6 +42,7 @@ export function AssistantPanel({
   const [researchBusy, setResearchBusy] = useState(false);
   const [researchStep, setResearchStep] = useState<string | null>(null);
   const researchAbort = useRef<AbortController | null>(null);
+  const [extraSuggestions, setExtraSuggestions] = useState<string[]>([]);
   const [msgs, setMsgs] = useState<ChatMsg[]>([
     {
       role: 'assistant',
@@ -118,7 +123,11 @@ export function AssistantPanel({
     setBusy(true);
     try {
       const res = await postAgentMessage(text, selectedSignalId);
-      setMsgs((prev) => [...prev, { role: 'assistant', text: res.reply }]);
+      setMsgs((prev) => [
+        ...prev,
+        { role: 'assistant', text: res.reply, source: res.source },
+      ]);
+      setExtraSuggestions(res.suggestions ?? []);
       if (res.action) onAction?.(res.action);
     } catch (err: unknown) {
       const message =
@@ -212,7 +221,10 @@ export function AssistantPanel({
       ) : null}
 
       <div className="assistant__chips">
-        {SUGGESTIONS.map((label) => (
+        {[
+          ...SUGGESTIONS,
+          ...extraSuggestions.filter((s) => !SUGGESTIONS.includes(s)),
+        ].map((label) => (
           <button
             key={label}
             type="button"
@@ -265,6 +277,11 @@ export function AssistantPanel({
             }
           >
             {m.text}
+            {m.source ? (
+              <span className="assistant__source">
+                {m.source === 'cache' ? 'cache' : 'direct'}
+              </span>
+            ) : null}
           </div>
         ))}
         {busy ? (
