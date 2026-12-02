@@ -313,10 +313,22 @@ paths:
   /api/resultat/{mot_cle}:
     get:
       operationId: getResultat
-      summary: Dernier résultat Forecastro d'un mot-clé (proxy)
+      summary: Dernier résultat Forecastro d'un mot-clé (proxy ou cache)
       description: >
-        Proxy vers GET /resultat/{mot_cle}. Corps Resultat ou sujet écarté,
-        transmis tel quel. prediction.score n'est pas une confiance_pct.
+        Avec DATA_AI_URL : proxy vers GET /resultat/{mot_cle}. Corps Resultat
+        ou sujet écarté, transmis tel quel, en-tête `X-Resultat-Source: direct`.
+
+
+        Sans DATA_AI_URL : la réponse vient du cache versionné
+        `api/data/resultats/` (Resultat réels copiés de trend-radar, sans
+        modification), en-tête `X-Resultat-Source: cache`. La clé est le
+        mot-clé normalisé (NFKC, minuscules, espaces réduits), comme pour le
+        cache IA. Un sujet absent du cache répond 404, jamais 503.
+
+
+        L'origine se lit dans l'en-tête, le corps Resultat reste celui de
+        Forecastro, sans champ ajouté. prediction.score n'est pas une
+        confiance_pct.
       parameters:
         - name: mot_cle
           in: path
@@ -326,25 +338,31 @@ paths:
             minLength: 1
       responses:
         '200':
-          description: Résultat enregistré
+          description: Résultat enregistré (Forecastro) ou issu du cache
+          headers:
+            X-Resultat-Source:
+              description: >
+                `direct` : relayé depuis Forecastro (DATA_AI_URL).
+                `cache` : lu dans `api/data/resultats/`.
+              schema:
+                type: string
+                enum: [cache, direct]
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ForecastroResultat'
         '404':
-          description: Aucun résultat pour ce mot-clé
+          description: >
+            Aucun résultat pour ce mot-clé. Sans DATA_AI_URL : sujet absent du
+            cache de démo (message explicite, pas d'erreur brute).
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+              example:
+                error: Ce sujet n'est pas dans le cache de démo.
         '502':
-          description: Data indisponible ou corps inattendu
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: DATA_AI_URL n'est pas configurée
+          description: Data indisponible ou corps inattendu (DATA_AI_URL défini)
           content:
             application/json:
               schema:
