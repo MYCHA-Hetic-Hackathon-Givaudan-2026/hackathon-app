@@ -9,7 +9,7 @@ Toutes les commandes se lancent dans le dev container (service `dev` de `compose
 - `npm run dev` : API sur le port 3000, front sur le port 5173 (espaces de travail `api/` et `web/`).
 - `curl -s localhost:3000/api/health` doit répondre un JSON avec `"status":"ok"`.
 - Avant de dire « fini » : `npm run lint`, `npm run format:check`, `npm run build`. Ce sont les contrôles du job CI `qualite` (`.github/workflows/ci.yml`), dans l'image `node:24-trixie`.
-- Base : `psql postgres://app:app@db:5432/app`. Le schéma et les seeds sont dans `db/init/`.
+- Base : `psql postgres://app:app@db:5432/app`. Le schéma et les seeds sont dans `db/init/`. Neon : `neon.ts` + `.env.local` (gitignoré, via `neon deploy`) ; l'API lit `DATABASE_URL` pooled, `npm run db:ensure` préfère `DATABASE_URL_UNPOOLED`.
 
 ## Règles
 

@@ -7,22 +7,27 @@ Prérequis : image Docker sur `main` (PR [#50](https://github.com/MYCHA-Hetic-Ha
 
 ## 1. Neon (PostgreSQL Free, UE)
 
-1. Créer un compte sur [neon.tech](https://neon.tech) (pas de carte).
-2. Nouveau projet, région **Europe (Frankfurt)** si proposée, sinon une région UE.
-3. Copier la connection string **avec** `sslmode=require` (role/password Neon).
-4. Depuis le **dev container** (jamais committer l’URL) :
+Projet déjà lié via le CLI (`neon init` / `neon.ts` / `.neon`, ignoré par git) :
+
+- Org / projet : voir `.neon` local (ne pas committer).
+- Branche : `production`
+- Secrets locaux : `.env.local` (`DATABASE_URL` pooled pour l’API, `DATABASE_URL_UNPOOLED` pour `npm run db:ensure`)
 
 ```bash
-export DATABASE_URL='postgresql://…@ep-….eu-central-1.aws.neon.tech/neondb?sslmode=require'
-npm run db:ensure
+neon deploy          # applique neon.ts et rafraîchit .env.local
+npm run db:ensure    # utilise DATABASE_URL_UNPOOLED (direct, pas -pooler)
 ```
 
 Attendu : application de `db/init/001` → `005` (ou « schéma et données à jour » si déjà fait).
 
-Vérifier :
+Vérifier (sans coller le secret dans un ticket) :
 
 ```bash
-psql "$DATABASE_URL" -c '\dt' -c 'SELECT count(*) FROM signaux;'
+# L'API lit .env.local (DATABASE_URL pooled)
+npm run build
+# puis démarrer l'API et :
+curl -s localhost:3000/api/health
+curl -s 'localhost:3000/api/signaux?limit=1' | head -c 200
 ```
 
 ## 2. Render (Web Service Free, Docker)

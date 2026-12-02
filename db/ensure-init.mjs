@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,23 +7,45 @@ import pg from 'pg';
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const initDir = join(root, 'db/init');
 
-try {
-  process.loadEnvFile(join(root, 'api/.env'));
-} catch {
-  // Pas de .env : DATABASE_URL vient de l'environnement, ou du défaut local.
+function loadEnvFile(filePath, override = false) {
+  if (!existsSync(filePath)) return;
+  for (const raw of readFileSync(filePath, 'utf8').split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    let value = line.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (!override && process.env[key] !== undefined) continue;
+    process.env[key] = value;
+  }
 }
 
+loadEnvFile(join(root, 'api/.env'));
+// Neon : .env.local (DATABASE_URL pooled + DATABASE_URL_UNPOOLED direct)
+loadEnvFile(join(root, '.env.local'), true);
+
+// Migrations / init : URL directe (pas -pooler), recommandation Neon.
 const databaseUrl =
-  process.env.DATABASE_URL ?? 'postgres://app:app@db:5432/app';
+  process.env.DATABASE_URL_UNPOOLED ??
+  process.env.DATABASE_URL ??
+  'postgres://app:app@db:5432/app';
 
 function clientConfig(connectionString) {
+  const isNeon = /\.neon\.tech\b/i.test(connectionString);
   const needsSsl =
+    isNeon ||
     /[?&]sslmode=require\b/i.test(connectionString) ||
-    /\.neon\.tech\b/i.test(connectionString) ||
     process.env.PGSSLMODE === 'require';
   return {
     connectionString,
-    ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    ...(!isNeon && needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   };
 }
 

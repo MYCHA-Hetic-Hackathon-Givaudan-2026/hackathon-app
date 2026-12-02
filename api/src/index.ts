@@ -1,19 +1,38 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import pg from 'pg';
 
-// En dev, la configuration vient de api/.env ; en production, de l'hébergeur
-try {
-  process.loadEnvFile();
-} catch {
-  // Pas de .env : on garde l'environnement tel quel
-}
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '../..');
 // Image Docker : /app/api/dist → /app/web/dist ; hors image : monolithe local
 const webDist = path.resolve(__dirname, '../../web/dist');
+
+/** Charge un fichier KEY=VALUE. `override` remplace les clés déjà présentes. */
+function loadEnvFile(filePath: string, override = false): void {
+  if (!existsSync(filePath)) return;
+  for (const raw of readFileSync(filePath, 'utf8').split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    let value = line.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (!override && process.env[key] !== undefined) continue;
+    process.env[key] = value;
+  }
+}
+
+// api/.env (IA locale, éventuelle base Docker) puis .env.local Neon (DATABASE_URL*).
+loadEnvFile(path.join(__dirname, '../.env'));
+loadEnvFile(path.join(repoRoot, '.env.local'), true);
 
 const { DATABASE_URL, AI_BASE_URL, AI_MODEL, AI_API_KEY = '' } = process.env;
 // Base de l'API Data (Swagger sur /docs). Contrat : docs/data/openapi.yaml
@@ -23,17 +42,24 @@ const PORT = Number(process.env.PORT ?? 3000);
 /** Neon (et tout hôte avec sslmode=require) exige TLS ; le Pool local Docker non. */
 function poolConfig(connectionString: string | undefined): pg.PoolConfig {
   if (!connectionString) return {};
+  const isNeon = /\.neon\.tech\b/i.test(connectionString);
   const needsSsl =
+    isNeon ||
     /[?&]sslmode=require\b/i.test(connectionString) ||
-    /\.neon\.tech\b/i.test(connectionString) ||
     process.env.PGSSLMODE === 'require';
   return {
     connectionString,
-    ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    // Neon guide : pool côté app petit si l'URL est déjà pooled (-pooler).
+    ...(isNeon ? { max: 10 } : {}),
+    // Neon fournit sslmode dans l'URL ; les autres hôtes TLS gardent un fallback.
+    ...(!isNeon && needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   };
 }
 
 const db = new pg.Pool(poolConfig(DATABASE_URL));
+db.on('error', (error) => {
+  console.error('Postgres pool error:', error.message);
+});
 const app = express();
 app.use(express.json());
 
