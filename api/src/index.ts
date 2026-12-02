@@ -3,6 +3,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import pg from 'pg';
+import {
+  AGENT_SYSTEM,
+  cacheMissText,
+  DEMO_SUGGESTIONS,
+  DEMO_VEILLE_NOMS,
+  loadCache,
+  lookupCache,
+  useAiCache,
+  VEILLE_SYSTEM,
+  veilleUserPrompt,
+  type AiSource,
+  type CacheEntry,
+} from './ai-cache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -160,8 +173,78 @@ async function ask(question: string, system?: string): Promise<string> {
   return content.trim();
 }
 
+type AiMeta = {
+  source: AiSource;
+  model: string | null;
+  generated_at: string;
+  suggestions?: string[];
+};
+
+function ruleMeta(): AiMeta {
+  return {
+    source: 'direct',
+    model: null,
+    generated_at: new Date().toISOString(),
+  };
+}
+
+function fromCache(entry: CacheEntry): AiMeta & { text: string } {
+  return {
+    text: entry.text,
+    source: 'cache',
+    model: loadCache().model || null,
+    generated_at: entry.generated_at,
+  };
+}
+
+function cacheMiss(kind: 'agent' | 'veille'): AiMeta & { text: string } {
+  const suggestions =
+    kind === 'agent'
+      ? [...DEMO_SUGGESTIONS]
+      : DEMO_VEILLE_NOMS.map((nom) => `Fais une veille sur ${nom}`);
+  return {
+    text: cacheMissText(kind),
+    source: 'cache',
+    model: loadCache().model || null,
+    generated_at: new Date().toISOString(),
+    suggestions,
+  };
+}
+
+/** Cache en prod sans modèle ; appel direct sinon. Une config absente retombe sur le cache. */
+async function resolveAi(
+  kind: 'agent' | 'veille',
+  input: string,
+  question: string,
+  system?: string,
+): Promise<AiMeta & { text: string; hit: boolean }> {
+  if (useAiCache()) {
+    const found = lookupCache(kind, input);
+    return found
+      ? { ...fromCache(found), hit: true }
+      : { ...cacheMiss(kind), hit: false };
+  }
+  try {
+    const text = await ask(question, system);
+    return {
+      text,
+      source: 'direct',
+      model: AI_MODEL ?? null,
+      generated_at: new Date().toISOString(),
+      hit: true,
+    };
+  } catch (error) {
+    if (!(error instanceof AiConfigError)) throw error;
+    const found = lookupCache(kind, input);
+    return found
+      ? { ...fromCache(found), hit: true }
+      : { ...cacheMiss(kind), hit: false };
+  }
+}
+
 // Contrat Data : docs/data/openapi.yaml (Forecastro 0.2).
-// Proxies /scan/* et /predict ci-dessous : ancienne API, à réécrire.
+// Les POST répondent 202 ; le poll reste côté client (GET /api/forecast/:id)
+// pour ne pas bloquer le worker le temps du calcul.
 function dataBaseUrl(): string {
   if (!DATA_AI_URL) {
     throw new Error('API Data non configurée (DATA_AI_URL)');
@@ -205,22 +288,39 @@ async function proxyData(
     return {
       ok: false,
       status: response.status,
-      error: await (async () => {
-        if (typeof body === 'object' && body) {
-          if (
-            'detail' in body &&
-            typeof (body as { detail: unknown }).detail === 'string'
-          ) {
-            return (body as { detail: string }).detail;
-          }
-        }
-        return typeof body === 'string' && body.trim()
-          ? body.trim()
-          : `Data : ${response.status}`;
-      })(),
+      error: dataErrorMessage(body, response.status),
     };
   }
   return { ok: true, status: response.status, body };
+}
+
+function dataErrorMessage(body: unknown, status: number): string {
+  if (body && typeof body === 'object' && 'detail' in body) {
+    const detail = (body as { detail: unknown }).detail;
+    if (typeof detail === 'string' && detail.trim()) return detail.trim();
+    if (Array.isArray(detail)) {
+      const parts = detail.flatMap((item) => {
+        if (
+          item &&
+          typeof item === 'object' &&
+          'msg' in item &&
+          typeof (item as { msg: unknown }).msg === 'string'
+        ) {
+          return [(item as { msg: string }).msg];
+        }
+        return [];
+      });
+      if (parts.length > 0) return parts.join(' ; ');
+    }
+  }
+  if (typeof body === 'string' && body.trim()) return body.trim();
+  return `Data : ${status}`;
+}
+
+function dataUnavailable(res: express.Response): boolean {
+  if (DATA_AI_URL) return false;
+  res.status(503).json({ error: 'API Data non configurée (DATA_AI_URL)' });
+  return true;
 }
 
 function sendDataProxy(
@@ -244,104 +344,164 @@ function sendDataProxy(
   res.status(result.status).json(result.body);
 }
 
-app.get('/api/data/health', async (_req, res) => {
-  if (!DATA_AI_URL) {
-    res.status(503).json({ error: 'API Data non configurée (DATA_AI_URL)' });
-    return;
-  }
+async function relayData(
+  res: express.Response,
+  path: string,
+  init: RequestInit = {},
+  unexpected?: (body: unknown) => string | null,
+): Promise<void> {
   try {
-    sendDataProxy(
-      res,
-      await proxyData('/health', { headers: dataHeaders() }),
-      (body) =>
-        body &&
-        typeof body === 'object' &&
-        'status' in body &&
-        (body as { status: unknown }).status === 'ok'
-          ? null
-          : 'Data : réponse health inattendue',
-    );
+    sendDataProxy(res, await proxyData(path, init), unexpected);
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'API Data indisponible';
     res.status(502).json({ error: message });
   }
-});
+}
 
-app.get('/api/scan/latest', async (_req, res) => {
-  if (!DATA_AI_URL) {
-    res.status(503).json({ error: 'API Data non configurée (DATA_AI_URL)' });
-    return;
-  }
-  try {
-    sendDataProxy(
-      res,
-      await proxyData('/scan/latest', { headers: dataHeaders() }),
-      (body) =>
-        body &&
-        typeof body === 'object' &&
-        'rows' in body &&
-        Array.isArray((body as { rows: unknown }).rows)
-          ? null
-          : 'Data : réponse scan/latest inattendue',
-    );
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'API Data indisponible';
-    res.status(502).json({ error: message });
-  }
-});
+function isForecastroHealth(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false;
+  const health = body as {
+    status?: unknown;
+    modele?: unknown;
+    en_cours?: unknown;
+  };
+  return (
+    health.status === 'ok' &&
+    typeof health.modele === 'boolean' &&
+    typeof health.en_cours === 'boolean'
+  );
+}
 
-app.get('/api/scan/status', async (_req, res) => {
-  if (!DATA_AI_URL) {
-    res.status(503).json({ error: 'API Data non configurée (DATA_AI_URL)' });
-    return;
+function optionalEnum(
+  value: unknown,
+  allowed: readonly string[],
+  name: string,
+): { ok: true; value?: string } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true };
+  if (typeof value === 'string' && allowed.includes(value)) {
+    return { ok: true, value };
   }
-  try {
-    sendDataProxy(
-      res,
-      await proxyData('/scan/status', { headers: dataHeaders() }),
-    );
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'API Data indisponible';
-    res.status(502).json({ error: message });
-  }
-});
+  return { ok: false, error: `${name} invalide (${allowed.join('|')})` };
+}
 
-app.post('/api/predict', async (req, res) => {
-  if (!DATA_AI_URL) {
-    res.status(503).json({ error: 'API Data non configurée (DATA_AI_URL)' });
-    return;
-  }
-  const title = String(req.body?.title ?? '').trim();
-  if (!title) {
-    res.status(400).json({ error: 'title manquant' });
-    return;
-  }
-  const params = new URLSearchParams();
-  for (const key of ['last', 'since'] as const) {
-    const value = req.query[key];
-    if (typeof value === 'string' && value.trim()) {
-      params.set(key, value.trim());
+function readMotCleBody(
+  body: unknown,
+  extras: {
+    categorie?: unknown;
+    refaire?: unknown;
+    mode?: unknown;
+  },
+):
+  | { ok: true; payload: Record<string, unknown> }
+  | { ok: false; error: string } {
+  const mot_cle =
+    body && typeof body === 'object' && 'mot_cle' in body
+      ? String((body as { mot_cle: unknown }).mot_cle ?? '').trim()
+      : '';
+  if (!mot_cle) return { ok: false, error: 'mot_cle manquant' };
+  const payload: Record<string, unknown> = { mot_cle };
+  const categorie = optionalEnum(
+    extras.categorie,
+    ['food', 'beverage'],
+    'categorie',
+  );
+  if (!categorie.ok) return categorie;
+  if (categorie.value) payload.categorie = categorie.value;
+  if (extras.refaire !== undefined) {
+    if (typeof extras.refaire !== 'boolean') {
+      return { ok: false, error: 'refaire invalide' };
     }
+    payload.refaire = extras.refaire;
   }
-  const qs = params.toString();
-  const path = qs ? `/predict?${qs}` : '/predict';
-  try {
-    sendDataProxy(
-      res,
-      await proxyData(path, {
-        method: 'POST',
-        headers: dataHeaders(true),
-        body: JSON.stringify(req.body),
-      }),
-    );
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'API Data indisponible';
-    res.status(502).json({ error: message });
+  const mode = optionalEnum(extras.mode, ['standard', 'large'], 'mode');
+  if (!mode.ok) return mode;
+  if (mode.value) payload.mode = mode.value;
+  return { ok: true, payload };
+}
+
+app.get('/api/data/health', async (_req, res) => {
+  if (dataUnavailable(res)) return;
+  await relayData(res, '/health', { headers: dataHeaders() }, (body) =>
+    isForecastroHealth(body) ? null : 'Data : réponse health inattendue',
+  );
+});
+
+app.post('/api/prediction', async (req, res) => {
+  if (dataUnavailable(res)) return;
+  const parsed = readMotCleBody(req.body, {
+    categorie: req.body?.categorie,
+    refaire: req.body?.refaire,
+  });
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
   }
+  await relayData(res, '/prediction', {
+    method: 'POST',
+    headers: dataHeaders(true),
+    body: JSON.stringify(parsed.payload),
+  });
+});
+
+app.post('/api/forecast', async (req, res) => {
+  if (dataUnavailable(res)) return;
+  const parsed = readMotCleBody(req.body, {
+    categorie: req.body?.categorie,
+    mode: req.body?.mode,
+  });
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  await relayData(res, '/forecast', {
+    method: 'POST',
+    headers: dataHeaders(true),
+    body: JSON.stringify(parsed.payload),
+  });
+});
+
+app.get('/api/forecast/:id', async (req, res) => {
+  if (dataUnavailable(res)) return;
+  const id = req.params.id.trim();
+  if (!id) {
+    res.status(400).json({ error: 'id manquant' });
+    return;
+  }
+  await relayData(
+    res,
+    `/forecast/${encodeURIComponent(id)}`,
+    { headers: dataHeaders() },
+    (body) =>
+      body && typeof body === 'object' && 'statut' in body && 'mot_cle' in body
+        ? null
+        : 'Data : réponse forecast inattendue',
+  );
+});
+
+app.get('/api/sujets', async (_req, res) => {
+  if (dataUnavailable(res)) return;
+  await relayData(res, '/sujets', { headers: dataHeaders() }, (body) =>
+    Array.isArray(body) ? null : 'Data : réponse sujets inattendue',
+  );
+});
+
+app.get('/api/resultat/:mot_cle', async (req, res) => {
+  if (dataUnavailable(res)) return;
+  const motCle = req.params.mot_cle.trim();
+  if (!motCle) {
+    res.status(400).json({ error: 'mot_cle manquant' });
+    return;
+  }
+  await relayData(
+    res,
+    `/resultat/${encodeURIComponent(motCle)}`,
+    { headers: dataHeaders() },
+    (body) =>
+      body && typeof body === 'object' && 'sujet' in body
+        ? null
+        : 'Data : réponse resultat inattendue',
+  );
 });
 
 type SignalRow = {
@@ -493,12 +653,6 @@ const SUIVI_SELECT = `
   JOIN signaux sig ON sig.id = s.signal_id
 `;
 
-const AGENT_SYSTEM = `Tu es ASTRA (TrendRadar), assistant CMI Givaudan.
-Réponds en français naturel en 2 à 3 phrases complètes, sans liste à puces ni markdown.
-Commence par le nom exact du ou des signaux retenus dans le contexte et cite leur pourcentage de confiance exact, sans rien inventer.`;
-
-const VEILLE_SYSTEM = `Analyste veille CMI TrendRadar. Note courte en français (3-5 phrases), sans markdown.`;
-
 function parsePositiveId(raw: unknown): number | null {
   const id = Number(raw);
   return Number.isInteger(id) && id >= 1 ? id : null;
@@ -539,20 +693,44 @@ async function ensureSuiviForSignal(signalId: number) {
 
 async function createVeilleForSuivi(
   suivi: NonNullable<Awaited<ReturnType<typeof getSuiviById>>>,
-): Promise<VeilleRow> {
+): Promise<
+  VeilleRow & {
+    source: AiSource;
+    model: string | null;
+    generated_at: string;
+    suggestions?: string[];
+    persisted: boolean;
+  }
+> {
   const sig = suivi.signal;
-  const matieres = Array.isArray(sig.matieres)
-    ? sig.matieres.slice(0, 4).join(', ')
-    : '';
-  const prompt = `Veille du jour sur « ${sig.nom} » (${sig.famille}, ${sig.pays}, profil ${sig.profil}, confiance ${sig.confiance_pct}%). Angle : ${sig.ce_qui_plait}. Matières : ${matieres}.`;
-  const texte = await ask(prompt, VEILLE_SYSTEM);
+  const prompt = veilleUserPrompt(sig);
+  const answer = await resolveAi('veille', sig.nom, prompt, VEILLE_SYSTEM);
+  if (!answer.hit) {
+    return {
+      id: 0,
+      suivi_id: suivi.id,
+      texte: answer.text,
+      created_at: new Date(answer.generated_at),
+      source: answer.source,
+      model: answer.model,
+      generated_at: answer.generated_at,
+      suggestions: answer.suggestions,
+      persisted: false,
+    };
+  }
   const { rows } = await db.query<VeilleRow>(
     `INSERT INTO veilles (suivi_id, texte)
      VALUES ($1, $2)
      RETURNING id, suivi_id, texte, created_at`,
-    [suivi.id, texte],
+    [suivi.id, answer.text],
   );
-  return rows[0];
+  return {
+    ...rows[0],
+    source: answer.source,
+    model: answer.model,
+    generated_at: answer.generated_at,
+    persisted: true,
+  };
 }
 
 app.get('/api/suivis', async (_req, res) => {
@@ -626,7 +804,7 @@ app.post('/api/suivis/:id/veille', async (req, res) => {
   }
   try {
     const veille = await createVeilleForSuivi(suivi);
-    res.status(201).json(veille);
+    res.status(veille.persisted ? 201 : 200).json(veille);
   } catch (error) {
     res.status(aiErrorStatus(error)).json({
       error: error instanceof Error ? error.message : 'IA indisponible',
@@ -908,6 +1086,7 @@ app.post('/api/agent/message', async (req, res) => {
           reply:
             'Sur quel signal ? Clique sur un point du globe, puis redemande-moi.',
           action: null,
+          ...ruleMeta(),
         });
         return;
       }
@@ -924,18 +1103,27 @@ app.post('/api/agent/message', async (req, res) => {
             signal_id: veilleTarget.id,
             suivi_id: suivi.id,
           },
+          ...ruleMeta(),
         });
         return;
       }
       const veille = await createVeilleForSuivi(suivi);
       res.json({
-        reply: `C’est fait : veille activée sur ${veilleTarget.nom}. Je surveille articles, lancements de produits et recherches, et je te préviens dès que la tendance bouge.`,
-        action: {
-          type: 'veille' as const,
-          signal_id: veilleTarget.id,
-          suivi_id: suivi.id,
-          veille,
-        },
+        reply: veille.persisted
+          ? `C’est fait : veille activée sur ${veilleTarget.nom}. Je surveille articles, lancements de produits et recherches, et je te préviens dès que la tendance bouge.`
+          : veille.texte,
+        suggestions: veille.suggestions,
+        source: veille.source,
+        model: veille.model,
+        generated_at: veille.generated_at,
+        action: veille.persisted
+          ? {
+              type: 'veille' as const,
+              signal_id: veilleTarget.id,
+              suivi_id: suivi.id,
+              veille,
+            }
+          : null,
       });
       return;
     }
@@ -954,6 +1142,7 @@ app.post('/api/agent/message', async (req, res) => {
       res.json({
         reply: `${named.nom} : ${profilLabel} selon le modèle, à ${named.confiance_pct} % de confiance. Je l’ai affiché sur le globe.`,
         action: { type: 'focus' as const, signal_id: named.id },
+        ...ruleMeta(),
       });
       return;
     }
@@ -961,7 +1150,8 @@ app.post('/api/agent/message', async (req, res) => {
     const relevant = selectAgentSignals(message, signaux);
     const contextBlock = formatSignalsForPrompt(relevant);
     const systemPrompt = `${AGENT_SYSTEM}\n\nSignaux disponibles :\n${contextBlock}`;
-    const reply = await ask(message, systemPrompt);
+    const answer = await resolveAi('agent', message, message, systemPrompt);
+    const reply = answer.text;
 
     const normReply = normalizeText(reply);
     const mentionedInReply =
@@ -974,9 +1164,14 @@ app.post('/api/agent/message', async (req, res) => {
 
     res.json({
       reply,
-      action: focusTarget
-        ? { type: 'focus' as const, signal_id: focusTarget.id }
-        : null,
+      suggestions: answer.suggestions,
+      source: answer.source,
+      model: answer.model,
+      generated_at: answer.generated_at,
+      action:
+        answer.hit && focusTarget
+          ? { type: 'focus' as const, signal_id: focusTarget.id }
+          : null,
     });
   } catch (error) {
     res.status(aiErrorStatus(error)).json({

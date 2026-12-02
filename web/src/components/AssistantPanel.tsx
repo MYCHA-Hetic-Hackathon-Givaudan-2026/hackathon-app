@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { drawOrb } from '../lib/globe/drawOrb';
+import { formatTache, pollPrediction } from '../lib/forecast';
 import { postAgentMessage, type AgentAction } from '../lib/suivis';
 
 const SUGGESTIONS = [
@@ -9,7 +10,11 @@ const SUGGESTIONS = [
   'Quels buzz faut-il éviter ?',
 ];
 
-type ChatMsg = { role: 'user' | 'assistant'; text: string };
+type ChatMsg = {
+  role: 'user' | 'assistant';
+  text: string;
+  source?: 'cache' | 'direct';
+};
 
 type AssistantPanelProps = {
   focusOnMount?: boolean;
@@ -33,6 +38,11 @@ export function AssistantPanel({
   const threadRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const [research, setResearch] = useState('');
+  const [researchBusy, setResearchBusy] = useState(false);
+  const [researchStep, setResearchStep] = useState<string | null>(null);
+  const researchAbort = useRef<AbortController | null>(null);
+  const [extraSuggestions, setExtraSuggestions] = useState<string[]>([]);
   const [msgs, setMsgs] = useState<ChatMsg[]>([
     {
       role: 'assistant',
@@ -58,6 +68,8 @@ export function AssistantPanel({
     inputRef.current?.focus();
   }, [focusOnMount, open]);
 
+  useEffect(() => () => researchAbort.current?.abort(), []);
+
   useEffect(() => {
     const el = threadRef.current;
     if (!el) return;
@@ -65,6 +77,43 @@ export function AssistantPanel({
   }, [msgs, busy]);
 
   if (!open) return null;
+
+  async function predict(event: FormEvent) {
+    event.preventDefault();
+    const mot = research.trim();
+    if (!mot || researchBusy) return;
+    setResearch('');
+    setMsgs((prev) => [...prev, { role: 'user', text: mot }]);
+    setResearchBusy(true);
+    setResearchStep('Calcul lancé');
+    const ac = new AbortController();
+    researchAbort.current = ac;
+    try {
+      const tache = await pollPrediction(
+        mot,
+        (etape) => setResearchStep(etape),
+        ac.signal,
+      );
+      setMsgs((prev) => [
+        ...prev,
+        { role: 'assistant', text: formatTache(tache) },
+      ]);
+    } catch (err: unknown) {
+      if (ac.signal.aborted) return;
+      const message =
+        err instanceof Error ? err.message : 'Prédiction indisponible';
+      setMsgs((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          text: `Prédiction Forecastro impossible (${message}).`,
+        },
+      ]);
+    } finally {
+      setResearchBusy(false);
+      setResearchStep(null);
+    }
+  }
 
   async function send(textArg?: string) {
     const text = (textArg ?? draft).trim();
@@ -74,7 +123,11 @@ export function AssistantPanel({
     setBusy(true);
     try {
       const res = await postAgentMessage(text, selectedSignalId);
-      setMsgs((prev) => [...prev, { role: 'assistant', text: res.reply }]);
+      setMsgs((prev) => [
+        ...prev,
+        { role: 'assistant', text: res.reply, source: res.source },
+      ]);
+      setExtraSuggestions(res.suggestions ?? []);
       if (res.action) onAction?.(res.action);
     } catch (err: unknown) {
       const message =
@@ -138,8 +191,40 @@ export function AssistantPanel({
         </div>
       </div>
 
+      {focusOnMount ? (
+        <form
+          className="assistant__composer assistant__search"
+          onSubmit={predict}
+        >
+          <label className="visually-hidden" htmlFor="forecast-search">
+            Nouvelle recherche Forecastro
+          </label>
+          <input
+            id="forecast-search"
+            className="assistant__input"
+            name="mot_cle"
+            placeholder="Nouvelle recherche : un aliment ou une boisson"
+            autoComplete="off"
+            value={research}
+            disabled={researchBusy}
+            onChange={(e) => setResearch(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="assistant__send"
+            aria-label="Lancer la prédiction"
+            disabled={researchBusy || !research.trim()}
+          >
+            OK
+          </button>
+        </form>
+      ) : null}
+
       <div className="assistant__chips">
-        {SUGGESTIONS.map((label) => (
+        {[
+          ...SUGGESTIONS,
+          ...extraSuggestions.filter((s) => !SUGGESTIONS.includes(s)),
+        ].map((label) => (
           <button
             key={label}
             type="button"
@@ -192,11 +277,21 @@ export function AssistantPanel({
             }
           >
             {m.text}
+            {m.source ? (
+              <span className="assistant__source">
+                {m.source === 'cache' ? 'cache' : 'direct'}
+              </span>
+            ) : null}
           </div>
         ))}
         {busy ? (
           <div className="assistant__bubble assistant__bubble--busy">
             Analyse en cours…
+          </div>
+        ) : null}
+        {researchBusy ? (
+          <div className="assistant__bubble assistant__bubble--busy">
+            {researchStep ?? 'Calcul en cours'}
           </div>
         ) : null}
       </div>

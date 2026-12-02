@@ -13,6 +13,11 @@ export type Veille = {
   suivi_id: number;
   texte: string;
   created_at: string;
+  source?: 'cache' | 'direct';
+  model?: string | null;
+  generated_at?: string;
+  suggestions?: string[];
+  persisted?: boolean;
 };
 
 export type AgentAction = {
@@ -24,6 +29,10 @@ export type AgentAction = {
 
 export type AgentMessageResponse = {
   reply: string;
+  source: 'cache' | 'direct';
+  model: string | null;
+  generated_at: string;
+  suggestions?: string[];
   action?: AgentAction | null;
 };
 

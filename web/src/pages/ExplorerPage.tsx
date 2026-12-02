@@ -216,6 +216,10 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
         upsertSuivi(suivi);
       }
       const veille = await createVeille(suivi.id);
+      if (veille.persisted === false) {
+        setFollowError(veille.texte);
+        return;
+      }
       upsertSuivi({ ...suivi, has_veille: true });
       setVeillesBySuivi((prev) => ({
         ...prev,

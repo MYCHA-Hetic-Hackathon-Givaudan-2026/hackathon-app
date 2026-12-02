@@ -27,6 +27,7 @@ RUN npm ci --omit=dev --ignore-scripts --workspace=api --include-workspace-root 
   && npm cache clean --force
 
 COPY --from=build /app/api/dist ./api/dist
+COPY --from=build /app/api/data ./api/data
 COPY --from=build /app/web/dist ./web/dist
 
 USER node

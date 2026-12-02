@@ -1,8 +1,9 @@
 # Alignement contrat Data ↔ signaux Forecastro
 
-- Statut : **contrat Data 0.2 documenté** ; proxies monolithe encore sur l’ancienne API
-- Date : 2026-12-01
+- Statut : **proxies monolithe alignés sur Forecastro 0.2** (globe toujours sur le seed)
+- Date : 2026-12-02
 - Sources : [MYCHA trend-radar](https://github.com/MYCHA-Hetic-Hackathon-Givaudan-2026/trend-radar) (`docs/API.md`, `forecastro/api.py`), [`openapi.yaml`](./openapi.yaml), monolithe [`../../openapi.yaml`](../../openapi.yaml)
+- Branchement du front : [`branchement-front.md`](./branchement-front.md)
 
 ## Contexte
 
@@ -11,27 +12,27 @@ L’API Data **Forecastro 0.2** (repo `trend-radar`) a remplacé l’ancienne su
 | Rôle                          | Contrat / route                                                                                                                                                 |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Data (amont)                  | [`openapi.yaml`](./openapi.yaml) — `/health`, `/prediction`, `/veille`, `/forecast`, `/forecast/{id}`, `/resultat/{mot_cle}`, `/sujets`, `/ecartes`, `/cycle/*` |
-| Proxy monolithe (code actuel) | `GET /api/data/health`, `GET /api/scan/latest`, `POST /api/predict`, `GET /api/scan/status` → **cassés** contre Forecastro 0.2                                  |
+| Proxy monolithe (code actuel) | `GET /api/data/health`, `POST /api/prediction`, `POST /api/forecast`, `GET /api/forecast/{id}`, `GET /api/sujets`, `GET /api/resultat/{mot_cle}`                |
 | Globe (schéma monolithe)      | `GET /api/signaux` → schéma `Signal` (seed SQL démo)                                                                                                            |
 
 **Règle** : pas de faux scores. On ne mappe pas `prediction.score` (Ridge, signe = classe) vers `confiance_pct` (0–100). On ne renomme pas `tendance` en `durable` sans table d’équivalence explicite. Les KPI de veille Data ne sont pas inventés côté monolithe.
 
 ## Routes Data 0.2
 
-| Data (Forecastro)          | Payant | Proxy monolithe aujourd’hui             | Cible proxy (ticket suite)                    |
-| -------------------------- | ------ | --------------------------------------- | --------------------------------------------- |
-| `GET /health`              | non    | `GET /api/data/health` (schéma partiel) | Garder ; valider `{status, modele, en_cours}` |
-| `POST /prediction`         | non    | —                                       | `POST /api/prediction` + poll                 |
-| `POST /veille`             | oui    | —                                       | `POST /api/veille` + poll (ou hors démo)      |
-| `POST /forecast`           | oui    | —                                       | `POST /api/forecast` + poll                   |
-| `GET /forecast/{id}`       | non    | —                                       | `GET /api/forecast/{id}`                      |
-| `GET /resultat/{mot_cle}`  | non    | —                                       | `GET /api/resultat/{mot_cle}`                 |
-| `GET /sujets`              | non    | —                                       | `GET /api/sujets`                             |
-| `GET /ecartes`             | non    | —                                       | optionnel                                     |
-| `POST /cycle/lundi\|jeudi` | oui    | —                                       | hors UI démo (ops)                            |
-| `GET /scan/latest`         | —      | `GET /api/scan/latest`                  | **retirer** (n’existe plus amont)             |
-| `POST /predict`            | —      | `POST /api/predict`                     | **retirer** ou remplacer par `/prediction`    |
-| `GET /scan/status`         | —      | `GET /api/scan/status`                  | **retirer**                                   |
+| Data (Forecastro)          | Payant | Proxy monolithe                                         |
+| -------------------------- | ------ | ------------------------------------------------------- |
+| `GET /health`              | non    | `GET /api/data/health` (`status`, `modele`, `en_cours`) |
+| `POST /prediction`         | non    | `POST /api/prediction` (202, poll client)               |
+| `POST /veille`             | oui    | pas proxifié (hors démo)                                |
+| `POST /forecast`           | oui    | `POST /api/forecast` (202, poll client)                 |
+| `GET /forecast/{id}`       | non    | `GET /api/forecast/{id}`                                |
+| `GET /resultat/{mot_cle}`  | non    | `GET /api/resultat/{mot_cle}`                           |
+| `GET /sujets`              | non    | `GET /api/sujets`                                       |
+| `GET /ecartes`             | non    | pas proxifié                                            |
+| `POST /cycle/lundi\|jeudi` | oui    | pas proxifié (ops)                                      |
+| `GET /scan/latest`         | —      | retiré                                                  |
+| `POST /predict`            | —      | retiré, remplacé par `/api/prediction`                  |
+| `GET /scan/status`         | —      | retiré                                                  |
 
 `DATA_AI_URL` pointe vers la base Forecastro (ex. `http://127.0.0.1:8001`). Un seul calcul à la fois côté Data (`409`). Les `POST` répondent `202` + `{id, suivi}` ; il faut poller `GET /forecast/{id}`.
 
@@ -45,7 +46,7 @@ Raisons :
 2. `Resultat` n’a pas `lat` / `lon` / `matieres` / `pays` — le marqueur globe et le panneau seed en dépendent.
 3. Les suivis monolithe sont des FK `signal_id` ; Data clé sur `mot_cle`.
 
-Data sert le parcours « nouvelle recherche / prédiction » et la veille KPI **à côté** du globe, via de futurs proxies, pas en remplacement immédiat du seed.
+Data sert le parcours « nouvelle recherche / prédiction » à côté du globe (`POST /api/prediction`, poll `GET /api/forecast/{id}`). Le seed n’est pas remplacé.
 
 ## Écarts de schéma : `Signal` ↔ `Resultat`
 
@@ -69,9 +70,9 @@ Data sert le parcours « nouvelle recherche / prédiction » et la veille KPI **
 ## Décisions
 
 1. **Contrat Data** = [`docs/data/openapi.yaml`](./openapi.yaml) (Forecastro 0.2). L’ancien `openapi.json` (scan/predict) est retiré.
-2. **`openapi.yaml` racine** = contrat monolithe uniquement (ADR 0006). Les routes proxy `/api/scan/*` et `/api/predict` y restent tant que le code Express les expose ; elles sont marquées transitoires.
-3. **Globe** = seed jusqu’à ticket d’adaptateur explicite (hors gel si non indispensable à la démo).
-4. **Suite** : ticket d’implémentation « proxies Forecastro 0.2 + retrait scan/predict » (pas dans cette PR docs).
+2. **`openapi.yaml` racine** = contrat monolithe uniquement (ADR 0006). Les proxies Forecastro 0.2 y sont décrits ; `/api/scan/*` et `/api/predict` sont retirés.
+3. **Globe** = seed jusqu’à ticket d’adaptateur explicite.
+4. **Poll** : le client appelle `GET /api/forecast/{id}` jusqu’à `termine` ou `erreur`. Le worker ne boucle pas.
 
 ## Vérification
 
@@ -84,6 +85,9 @@ grep -E '^  /' docs/data/openapi.yaml
 curl -s localhost:8001/health
 # → {"status":"ok","modele":true|false,"en_cours":false}
 
-# Proxies monolithe actuels : attendus en échec contre Forecastro 0.2
-curl -s localhost:3000/api/scan/latest
+# Proxies monolithe (DATA_AI_URL requis, sinon 503)
+curl -s localhost:3000/api/data/health
+curl -s -X POST localhost:3000/api/prediction \
+  -H 'content-type: application/json' \
+  -d '{"mot_cle":"banana bread latte"}'
 ```
