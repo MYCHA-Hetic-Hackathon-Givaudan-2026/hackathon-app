@@ -579,9 +579,10 @@ paths:
       operationId: createVeille
       summary: Génère une veille IA et l'ajoute à l'historique
       description: >
-        Appelle `ask()` puis insert une ligne dans `veilles` (append-only).
-        En cas d'échec IA (tunnel down, fournisseur KO), répond 502 **sans**
-        insert : l'historique existant est conservé.
+        Appelle le modèle, ou le cache de démo, puis insert une ligne dans
+        `veilles` (append-only). Si la note est absente du cache et qu'aucun
+        modèle n'est appelé, répond 200 avec `persisted: false` sans insert.
+        En cas d'échec du fournisseur, répond 502 sans insert.
       parameters:
         - name: id
           in: path
@@ -604,6 +605,16 @@ paths:
                   Veille Maritozzo — articles récents et intérêt de recherche
                   en hausse sur la brioche romaine à la crème.
                 created_at: '2026-11-12T15:00:00.000Z'
+                source: direct
+                model: qwen2.5:0.5b
+                generated_at: '2026-11-12T15:00:00.000Z'
+                persisted: true
+        '200':
+          description: Note absente du cache de démo, rien n'est enregistré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Veille'
         '400':
           description: Identifiant invalide
           content:
@@ -698,6 +709,9 @@ paths:
                 reply: >
                   C'est fait : veille activée sur Maritozzo. Je surveille
                   articles, lancements et recherches.
+                source: direct
+                model: null
+                generated_at: '2026-11-12T15:00:00.000Z'
                 action:
                   type: veille
                   signal_id: 1
@@ -1037,7 +1051,8 @@ components:
       properties:
         id:
           type: integer
-          minimum: 1
+          minimum: 0
+          description: 0 quand la note n'est pas enregistrée (persisted false)
         suivi_id:
           type: integer
           minimum: 1
@@ -1047,6 +1062,23 @@ components:
         created_at:
           type: string
           format: date-time
+        source:
+          $ref: '#/components/schemas/AiSource'
+        model:
+          type: [string, 'null']
+        generated_at:
+          type: string
+          format: date-time
+        suggestions:
+          type: array
+          items:
+            type: string
+        persisted:
+          type: boolean
+          description: False si la note n'est pas enregistrée (absente du cache de démo)
+    AiSource:
+      type: string
+      enum: [cache, direct]
     AgentMessageRequest:
       type: object
       additionalProperties: false
@@ -1062,10 +1094,23 @@ components:
     AgentMessageResponse:
       type: object
       additionalProperties: false
-      required: [reply]
+      required: [reply, source, model, generated_at]
       properties:
         reply:
           type: string
+        source:
+          $ref: '#/components/schemas/AiSource'
+        model:
+          type: [string, 'null']
+          description: Modèle qui a produit le texte, ou null pour une règle locale
+        generated_at:
+          type: string
+          format: date-time
+        suggestions:
+          type: array
+          description: Présentes quand la question n'est pas dans le cache de démo
+          items:
+            type: string
         action:
           type: [object, 'null']
           additionalProperties: false

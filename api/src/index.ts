@@ -3,6 +3,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import pg from 'pg';
+import {
+  AGENT_SYSTEM,
+  cacheMissText,
+  DEMO_SUGGESTIONS,
+  DEMO_VEILLE_NOMS,
+  loadCache,
+  lookupCache,
+  useAiCache,
+  VEILLE_SYSTEM,
+  veilleUserPrompt,
+  type AiSource,
+  type CacheEntry,
+} from './ai-cache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -158,6 +171,75 @@ async function ask(question: string, system?: string): Promise<string> {
     throw new Error('IA : réponse inattendue');
   }
   return content.trim();
+}
+
+type AiMeta = {
+  source: AiSource;
+  model: string | null;
+  generated_at: string;
+  suggestions?: string[];
+};
+
+function ruleMeta(): AiMeta {
+  return {
+    source: 'direct',
+    model: null,
+    generated_at: new Date().toISOString(),
+  };
+}
+
+function fromCache(entry: CacheEntry): AiMeta & { text: string } {
+  return {
+    text: entry.text,
+    source: 'cache',
+    model: loadCache().model || null,
+    generated_at: entry.generated_at,
+  };
+}
+
+function cacheMiss(kind: 'agent' | 'veille'): AiMeta & { text: string } {
+  const suggestions =
+    kind === 'agent'
+      ? [...DEMO_SUGGESTIONS]
+      : DEMO_VEILLE_NOMS.map((nom) => `Fais une veille sur ${nom}`);
+  return {
+    text: cacheMissText(kind),
+    source: 'cache',
+    model: loadCache().model || null,
+    generated_at: new Date().toISOString(),
+    suggestions,
+  };
+}
+
+/** Cache en prod sans modèle ; appel direct sinon. Une config absente retombe sur le cache. */
+async function resolveAi(
+  kind: 'agent' | 'veille',
+  input: string,
+  question: string,
+  system?: string,
+): Promise<AiMeta & { text: string; hit: boolean }> {
+  if (useAiCache()) {
+    const found = lookupCache(kind, input);
+    return found
+      ? { ...fromCache(found), hit: true }
+      : { ...cacheMiss(kind), hit: false };
+  }
+  try {
+    const text = await ask(question, system);
+    return {
+      text,
+      source: 'direct',
+      model: AI_MODEL ?? null,
+      generated_at: new Date().toISOString(),
+      hit: true,
+    };
+  } catch (error) {
+    if (!(error instanceof AiConfigError)) throw error;
+    const found = lookupCache(kind, input);
+    return found
+      ? { ...fromCache(found), hit: true }
+      : { ...cacheMiss(kind), hit: false };
+  }
 }
 
 // Contrat Data : docs/data/openapi.yaml (Forecastro 0.2).
@@ -571,12 +653,6 @@ const SUIVI_SELECT = `
   JOIN signaux sig ON sig.id = s.signal_id
 `;
 
-const AGENT_SYSTEM = `Tu es ASTRA (TrendRadar), assistant CMI Givaudan.
-Réponds en français naturel en 2 à 3 phrases complètes, sans liste à puces ni markdown.
-Commence par le nom exact du ou des signaux retenus dans le contexte et cite leur pourcentage de confiance exact, sans rien inventer.`;
-
-const VEILLE_SYSTEM = `Analyste veille CMI TrendRadar. Note courte en français (3-5 phrases), sans markdown.`;
-
 function parsePositiveId(raw: unknown): number | null {
   const id = Number(raw);
   return Number.isInteger(id) && id >= 1 ? id : null;
@@ -617,20 +693,44 @@ async function ensureSuiviForSignal(signalId: number) {
 
 async function createVeilleForSuivi(
   suivi: NonNullable<Awaited<ReturnType<typeof getSuiviById>>>,
-): Promise<VeilleRow> {
+): Promise<
+  VeilleRow & {
+    source: AiSource;
+    model: string | null;
+    generated_at: string;
+    suggestions?: string[];
+    persisted: boolean;
+  }
+> {
   const sig = suivi.signal;
-  const matieres = Array.isArray(sig.matieres)
-    ? sig.matieres.slice(0, 4).join(', ')
-    : '';
-  const prompt = `Veille du jour sur « ${sig.nom} » (${sig.famille}, ${sig.pays}, profil ${sig.profil}, confiance ${sig.confiance_pct}%). Angle : ${sig.ce_qui_plait}. Matières : ${matieres}.`;
-  const texte = await ask(prompt, VEILLE_SYSTEM);
+  const prompt = veilleUserPrompt(sig);
+  const answer = await resolveAi('veille', sig.nom, prompt, VEILLE_SYSTEM);
+  if (!answer.hit) {
+    return {
+      id: 0,
+      suivi_id: suivi.id,
+      texte: answer.text,
+      created_at: new Date(answer.generated_at),
+      source: answer.source,
+      model: answer.model,
+      generated_at: answer.generated_at,
+      suggestions: answer.suggestions,
+      persisted: false,
+    };
+  }
   const { rows } = await db.query<VeilleRow>(
     `INSERT INTO veilles (suivi_id, texte)
      VALUES ($1, $2)
      RETURNING id, suivi_id, texte, created_at`,
-    [suivi.id, texte],
+    [suivi.id, answer.text],
   );
-  return rows[0];
+  return {
+    ...rows[0],
+    source: answer.source,
+    model: answer.model,
+    generated_at: answer.generated_at,
+    persisted: true,
+  };
 }
 
 app.get('/api/suivis', async (_req, res) => {
@@ -704,7 +804,7 @@ app.post('/api/suivis/:id/veille', async (req, res) => {
   }
   try {
     const veille = await createVeilleForSuivi(suivi);
-    res.status(201).json(veille);
+    res.status(veille.persisted ? 201 : 200).json(veille);
   } catch (error) {
     res.status(aiErrorStatus(error)).json({
       error: error instanceof Error ? error.message : 'IA indisponible',
@@ -986,6 +1086,7 @@ app.post('/api/agent/message', async (req, res) => {
           reply:
             'Sur quel signal ? Clique sur un point du globe, puis redemande-moi.',
           action: null,
+          ...ruleMeta(),
         });
         return;
       }
@@ -1002,18 +1103,27 @@ app.post('/api/agent/message', async (req, res) => {
             signal_id: veilleTarget.id,
             suivi_id: suivi.id,
           },
+          ...ruleMeta(),
         });
         return;
       }
       const veille = await createVeilleForSuivi(suivi);
       res.json({
-        reply: `C’est fait : veille activée sur ${veilleTarget.nom}. Je surveille articles, lancements de produits et recherches, et je te préviens dès que la tendance bouge.`,
-        action: {
-          type: 'veille' as const,
-          signal_id: veilleTarget.id,
-          suivi_id: suivi.id,
-          veille,
-        },
+        reply: veille.persisted
+          ? `C’est fait : veille activée sur ${veilleTarget.nom}. Je surveille articles, lancements de produits et recherches, et je te préviens dès que la tendance bouge.`
+          : veille.texte,
+        suggestions: veille.suggestions,
+        source: veille.source,
+        model: veille.model,
+        generated_at: veille.generated_at,
+        action: veille.persisted
+          ? {
+              type: 'veille' as const,
+              signal_id: veilleTarget.id,
+              suivi_id: suivi.id,
+              veille,
+            }
+          : null,
       });
       return;
     }
@@ -1032,6 +1142,7 @@ app.post('/api/agent/message', async (req, res) => {
       res.json({
         reply: `${named.nom} : ${profilLabel} selon le modèle, à ${named.confiance_pct} % de confiance. Je l’ai affiché sur le globe.`,
         action: { type: 'focus' as const, signal_id: named.id },
+        ...ruleMeta(),
       });
       return;
     }
@@ -1039,7 +1150,8 @@ app.post('/api/agent/message', async (req, res) => {
     const relevant = selectAgentSignals(message, signaux);
     const contextBlock = formatSignalsForPrompt(relevant);
     const systemPrompt = `${AGENT_SYSTEM}\n\nSignaux disponibles :\n${contextBlock}`;
-    const reply = await ask(message, systemPrompt);
+    const answer = await resolveAi('agent', message, message, systemPrompt);
+    const reply = answer.text;
 
     const normReply = normalizeText(reply);
     const mentionedInReply =
@@ -1052,9 +1164,14 @@ app.post('/api/agent/message', async (req, res) => {
 
     res.json({
       reply,
-      action: focusTarget
-        ? { type: 'focus' as const, signal_id: focusTarget.id }
-        : null,
+      suggestions: answer.suggestions,
+      source: answer.source,
+      model: answer.model,
+      generated_at: answer.generated_at,
+      action:
+        answer.hit && focusTarget
+          ? { type: 'focus' as const, signal_id: focusTarget.id }
+          : null,
     });
   } catch (error) {
     res.status(aiErrorStatus(error)).json({
