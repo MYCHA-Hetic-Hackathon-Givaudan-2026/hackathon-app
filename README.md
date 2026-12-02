@@ -1,12 +1,14 @@
 # hackathon-app
 
+**Lien public :** _à renseigner après le déploiement Render_ (`https://….onrender.com`) — procédure : [`docs/deploy-render-neon.md`](docs/deploy-render-neon.md).
+
 Monolithe du hackathon HETIC × Givaudan 2026, dépôt [`MYCHA-Hetic-Hackathon-Givaudan-2026/hackathon-app`](https://github.com/MYCHA-Hetic-Hackathon-Givaudan-2026/hackathon-app).
 Il donne à toute l'organisation le même poste de travail : API, front, PostgreSQL et un modèle local.
 ---
 
 Les décisions de stack, de branches et de revue sont dans [`docs/adr/`](docs/adr/). Le contrat de l'API Data (Forecastro 0.2) est [`docs/data/openapi.yaml`](docs/data/openapi.yaml).
 
-Vision produit, écarts au plan, lexique et schémas : [`docs/PROJET.md`](docs/PROJET.md). Backlog features futures : [`docs/TODO.md`](docs/TODO.md).
+Vision produit, écarts au plan, lexique et schémas : [`docs/PROJET.md`](docs/PROJET.md). Backlog features futures : [`docs/TODO.md`](docs/TODO.md). Déploiement 0 € (Render + Neon) : [`docs/deploy-render-neon.md`](docs/deploy-render-neon.md).
 
 ## Équipes
 
