@@ -285,13 +285,29 @@ paths:
   /api/sujets:
     get:
       operationId: listSujets
-      summary: Sujets suivis par Forecastro (proxy)
+      summary: Sujets suivis par Forecastro (proxy ou cache)
       description: >
-        Proxy vers GET /sujets. Liste brute, non géolocalisée.
-        Ne remplace pas GET /api/signaux.
+        Avec DATA_AI_URL : proxy vers GET /sujets, liste brute, non
+        géolocalisée, en-tête `X-Resultat-Source: direct`.
+
+
+        Sans DATA_AI_URL : la liste est celle du cache versionné
+        `api/data/resultats/` (même source que GET /api/resultat/{mot_cle}),
+        en-tête `X-Resultat-Source: cache`. Chaque ligne est lue dans le
+        fichier du sujet (sujet, categorie, prediction.label → label,
+        prediction.t0 → t0, detecte_le, veille.dernier_releve), rien n'est
+        ajouté. Ne remplace pas GET /api/signaux.
       responses:
         '200':
           description: Liste éventuellement vide
+          headers:
+            X-Resultat-Source:
+              description: >
+                `direct` : relayé depuis Forecastro (DATA_AI_URL).
+                `cache` : lu dans `api/data/resultats/`.
+              schema:
+                type: string
+                enum: [cache, direct]
           content:
             application/json:
               schema:
@@ -299,13 +315,7 @@ paths:
                 items:
                   $ref: '#/components/schemas/SujetResume'
         '502':
-          description: Data indisponible ou corps inattendu
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          description: DATA_AI_URL n'est pas configurée
+          description: Data indisponible ou corps inattendu (DATA_AI_URL défini)
           content:
             application/json:
               schema:

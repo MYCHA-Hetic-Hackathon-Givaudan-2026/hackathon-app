@@ -16,7 +16,11 @@ import {
   type AiSource,
   type CacheEntry,
 } from './ai-cache.js';
-import { lookupResultat, resultatCacheMissText } from './resultat-cache.js';
+import {
+  listSujets,
+  lookupResultat,
+  resultatCacheMissText,
+} from './resultat-cache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -483,10 +487,19 @@ app.get('/api/forecast/:id', async (req, res) => {
   );
 });
 
+// Sans DATA_AI_URL : liste des sujets du cache de Resultat (même source que la
+// route /api/resultat), jamais de 503.
 app.get('/api/sujets', async (_req, res) => {
-  if (dataUnavailable(res)) return;
-  await relayData(res, '/sujets', { headers: dataHeaders() }, (body) =>
-    Array.isArray(body) ? null : 'Data : réponse sujets inattendue',
+  if (!DATA_AI_URL) {
+    res.set('X-Resultat-Source', 'cache').json(listSujets());
+    return;
+  }
+  await relayData(
+    res,
+    '/sujets',
+    { headers: dataHeaders() },
+    (body) => (Array.isArray(body) ? null : 'Data : réponse sujets inattendue'),
+    { 'X-Resultat-Source': 'direct' },
   );
 });
 

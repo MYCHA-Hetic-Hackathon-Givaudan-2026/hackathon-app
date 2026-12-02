@@ -46,6 +46,36 @@ export function lookupResultat(motCle: string): CachedResultat | undefined {
   return loadResultats().get(normalise(motCle));
 }
 
+/** Ligne de GET /sujets (SujetResume), lue dans chaque Resultat du cache. */
+export function listSujets(): Record<string, unknown>[] {
+  return [...loadResultats().values()].flatMap((r) => {
+    const prediction = r.prediction as
+      { label?: unknown; t0?: unknown } | undefined;
+    const veille = r.veille as { dernier_releve?: unknown } | undefined;
+    if (
+      !prediction ||
+      typeof prediction.label !== 'string' ||
+      typeof prediction.t0 !== 'string' ||
+      typeof r.categorie !== 'string' ||
+      typeof r.detecte_le !== 'string'
+    ) {
+      return [];
+    }
+    return [
+      {
+        sujet: r.sujet,
+        categorie: r.categorie,
+        label: prediction.label,
+        t0: prediction.t0,
+        detecte_le: r.detecte_le,
+        ...(typeof veille?.dernier_releve === 'string'
+          ? { dernier_releve: veille.dernier_releve }
+          : {}),
+      },
+    ];
+  });
+}
+
 export function resultatCacheMissText(): string {
   return 'Ce sujet n’est pas dans le cache de démo. Le service Data n’est pas branché sur cette instance.';
 }
