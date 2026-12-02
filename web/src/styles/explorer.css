@@ -553,6 +553,10 @@ button:disabled {
   font-style: italic;
 }
 
+.assistant__search {
+  margin: 0 22px 8px;
+}
+
 .assistant__composer {
   margin: 14px 22px 20px;
   display: flex;

@@ -161,7 +161,8 @@ async function ask(question: string, system?: string): Promise<string> {
 }
 
 // Contrat Data : docs/data/openapi.yaml (Forecastro 0.2).
-// Proxies /scan/* et /predict ci-dessous : ancienne API, à réécrire.
+// Les POST répondent 202 ; le poll reste côté client (GET /api/forecast/:id)
+// pour ne pas bloquer le worker le temps du calcul.
 function dataBaseUrl(): string {
   if (!DATA_AI_URL) {
     throw new Error('API Data non configurée (DATA_AI_URL)');
@@ -205,22 +206,39 @@ async function proxyData(
     return {
       ok: false,
       status: response.status,
-      error: await (async () => {
-        if (typeof body === 'object' && body) {
-          if (
-            'detail' in body &&
-            typeof (body as { detail: unknown }).detail === 'string'
-          ) {
-            return (body as { detail: string }).detail;
-          }
-        }
-        return typeof body === 'string' && body.trim()
-          ? body.trim()
-          : `Data : ${response.status}`;
-      })(),
+      error: dataErrorMessage(body, response.status),
     };
   }
   return { ok: true, status: response.status, body };
+}
+
+function dataErrorMessage(body: unknown, status: number): string {
+  if (body && typeof body === 'object' && 'detail' in body) {
+    const detail = (body as { detail: unknown }).detail;
+    if (typeof detail === 'string' && detail.trim()) return detail.trim();
+    if (Array.isArray(detail)) {
+      const parts = detail.flatMap((item) => {
+        if (
+          item &&
+          typeof item === 'object' &&
+          'msg' in item &&
+          typeof (item as { msg: unknown }).msg === 'string'
+        ) {
+          return [(item as { msg: string }).msg];
+        }
+        return [];
+      });
+      if (parts.length > 0) return parts.join(' ; ');
+    }
+  }
+  if (typeof body === 'string' && body.trim()) return body.trim();
+  return `Data : ${status}`;
+}
+
+function dataUnavailable(res: express.Response): boolean {
+  if (DATA_AI_URL) return false;
+  res.status(503).json({ error: 'API Data non configurée (DATA_AI_URL)' });
+  return true;
 }
 
 function sendDataProxy(
@@ -244,104 +262,164 @@ function sendDataProxy(
   res.status(result.status).json(result.body);
 }
 
-app.get('/api/data/health', async (_req, res) => {
-  if (!DATA_AI_URL) {
-    res.status(503).json({ error: 'API Data non configurée (DATA_AI_URL)' });
-    return;
-  }
+async function relayData(
+  res: express.Response,
+  path: string,
+  init: RequestInit = {},
+  unexpected?: (body: unknown) => string | null,
+): Promise<void> {
   try {
-    sendDataProxy(
-      res,
-      await proxyData('/health', { headers: dataHeaders() }),
-      (body) =>
-        body &&
-        typeof body === 'object' &&
-        'status' in body &&
-        (body as { status: unknown }).status === 'ok'
-          ? null
-          : 'Data : réponse health inattendue',
-    );
+    sendDataProxy(res, await proxyData(path, init), unexpected);
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'API Data indisponible';
     res.status(502).json({ error: message });
   }
-});
+}
 
-app.get('/api/scan/latest', async (_req, res) => {
-  if (!DATA_AI_URL) {
-    res.status(503).json({ error: 'API Data non configurée (DATA_AI_URL)' });
-    return;
-  }
-  try {
-    sendDataProxy(
-      res,
-      await proxyData('/scan/latest', { headers: dataHeaders() }),
-      (body) =>
-        body &&
-        typeof body === 'object' &&
-        'rows' in body &&
-        Array.isArray((body as { rows: unknown }).rows)
-          ? null
-          : 'Data : réponse scan/latest inattendue',
-    );
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'API Data indisponible';
-    res.status(502).json({ error: message });
-  }
-});
+function isForecastroHealth(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false;
+  const health = body as {
+    status?: unknown;
+    modele?: unknown;
+    en_cours?: unknown;
+  };
+  return (
+    health.status === 'ok' &&
+    typeof health.modele === 'boolean' &&
+    typeof health.en_cours === 'boolean'
+  );
+}
 
-app.get('/api/scan/status', async (_req, res) => {
-  if (!DATA_AI_URL) {
-    res.status(503).json({ error: 'API Data non configurée (DATA_AI_URL)' });
-    return;
+function optionalEnum(
+  value: unknown,
+  allowed: readonly string[],
+  name: string,
+): { ok: true; value?: string } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true };
+  if (typeof value === 'string' && allowed.includes(value)) {
+    return { ok: true, value };
   }
-  try {
-    sendDataProxy(
-      res,
-      await proxyData('/scan/status', { headers: dataHeaders() }),
-    );
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'API Data indisponible';
-    res.status(502).json({ error: message });
-  }
-});
+  return { ok: false, error: `${name} invalide (${allowed.join('|')})` };
+}
 
-app.post('/api/predict', async (req, res) => {
-  if (!DATA_AI_URL) {
-    res.status(503).json({ error: 'API Data non configurée (DATA_AI_URL)' });
-    return;
-  }
-  const title = String(req.body?.title ?? '').trim();
-  if (!title) {
-    res.status(400).json({ error: 'title manquant' });
-    return;
-  }
-  const params = new URLSearchParams();
-  for (const key of ['last', 'since'] as const) {
-    const value = req.query[key];
-    if (typeof value === 'string' && value.trim()) {
-      params.set(key, value.trim());
+function readMotCleBody(
+  body: unknown,
+  extras: {
+    categorie?: unknown;
+    refaire?: unknown;
+    mode?: unknown;
+  },
+):
+  | { ok: true; payload: Record<string, unknown> }
+  | { ok: false; error: string } {
+  const mot_cle =
+    body && typeof body === 'object' && 'mot_cle' in body
+      ? String((body as { mot_cle: unknown }).mot_cle ?? '').trim()
+      : '';
+  if (!mot_cle) return { ok: false, error: 'mot_cle manquant' };
+  const payload: Record<string, unknown> = { mot_cle };
+  const categorie = optionalEnum(
+    extras.categorie,
+    ['food', 'beverage'],
+    'categorie',
+  );
+  if (!categorie.ok) return categorie;
+  if (categorie.value) payload.categorie = categorie.value;
+  if (extras.refaire !== undefined) {
+    if (typeof extras.refaire !== 'boolean') {
+      return { ok: false, error: 'refaire invalide' };
     }
+    payload.refaire = extras.refaire;
   }
-  const qs = params.toString();
-  const path = qs ? `/predict?${qs}` : '/predict';
-  try {
-    sendDataProxy(
-      res,
-      await proxyData(path, {
-        method: 'POST',
-        headers: dataHeaders(true),
-        body: JSON.stringify(req.body),
-      }),
-    );
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'API Data indisponible';
-    res.status(502).json({ error: message });
+  const mode = optionalEnum(extras.mode, ['standard', 'large'], 'mode');
+  if (!mode.ok) return mode;
+  if (mode.value) payload.mode = mode.value;
+  return { ok: true, payload };
+}
+
+app.get('/api/data/health', async (_req, res) => {
+  if (dataUnavailable(res)) return;
+  await relayData(res, '/health', { headers: dataHeaders() }, (body) =>
+    isForecastroHealth(body) ? null : 'Data : réponse health inattendue',
+  );
+});
+
+app.post('/api/prediction', async (req, res) => {
+  if (dataUnavailable(res)) return;
+  const parsed = readMotCleBody(req.body, {
+    categorie: req.body?.categorie,
+    refaire: req.body?.refaire,
+  });
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
   }
+  await relayData(res, '/prediction', {
+    method: 'POST',
+    headers: dataHeaders(true),
+    body: JSON.stringify(parsed.payload),
+  });
+});
+
+app.post('/api/forecast', async (req, res) => {
+  if (dataUnavailable(res)) return;
+  const parsed = readMotCleBody(req.body, {
+    categorie: req.body?.categorie,
+    mode: req.body?.mode,
+  });
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  await relayData(res, '/forecast', {
+    method: 'POST',
+    headers: dataHeaders(true),
+    body: JSON.stringify(parsed.payload),
+  });
+});
+
+app.get('/api/forecast/:id', async (req, res) => {
+  if (dataUnavailable(res)) return;
+  const id = req.params.id.trim();
+  if (!id) {
+    res.status(400).json({ error: 'id manquant' });
+    return;
+  }
+  await relayData(
+    res,
+    `/forecast/${encodeURIComponent(id)}`,
+    { headers: dataHeaders() },
+    (body) =>
+      body && typeof body === 'object' && 'statut' in body && 'mot_cle' in body
+        ? null
+        : 'Data : réponse forecast inattendue',
+  );
+});
+
+app.get('/api/sujets', async (_req, res) => {
+  if (dataUnavailable(res)) return;
+  await relayData(res, '/sujets', { headers: dataHeaders() }, (body) =>
+    Array.isArray(body) ? null : 'Data : réponse sujets inattendue',
+  );
+});
+
+app.get('/api/resultat/:mot_cle', async (req, res) => {
+  if (dataUnavailable(res)) return;
+  const motCle = req.params.mot_cle.trim();
+  if (!motCle) {
+    res.status(400).json({ error: 'mot_cle manquant' });
+    return;
+  }
+  await relayData(
+    res,
+    `/resultat/${encodeURIComponent(motCle)}`,
+    { headers: dataHeaders() },
+    (body) =>
+      body && typeof body === 'object' && 'sujet' in body
+        ? null
+        : 'Data : réponse resultat inattendue',
+  );
 });
 
 type SignalRow = {
