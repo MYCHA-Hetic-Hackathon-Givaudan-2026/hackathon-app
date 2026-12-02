@@ -983,5 +983,14 @@ app.post('/api/agent/message', async (req, res) => {
   }
 });
 
+// Architecture A : l'API sert aussi le front construit (vite build → web/dist).
+// En dev, Vite sert le front ; web/dist n'existe souvent pas → on ne monte rien.
+if (existsSync(webDist)) {
+  app.use(express.static(webDist, { index: false }));
+  app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+    res.sendFile(path.join(webDist, 'index.html'));
+  });
+}
+
 // Sans adresse, Node écoute sur toutes les interfaces : joignable hors du conteneur
 app.listen(PORT, () => console.log(`API sur http://localhost:${PORT}`));
