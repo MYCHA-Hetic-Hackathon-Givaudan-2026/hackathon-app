@@ -89,14 +89,20 @@ export function AssistantPanel({
         (etape) => setResearchStep(etape),
         ac.signal,
       );
-      setMsgs((prev) => [...prev, { role: 'assistant', text: formatTache(tache) }]);
+      setMsgs((prev) => [
+        ...prev,
+        { role: 'assistant', text: formatTache(tache) },
+      ]);
     } catch (err: unknown) {
       if (ac.signal.aborted) return;
       const message =
         err instanceof Error ? err.message : 'Prédiction indisponible';
       setMsgs((prev) => [
         ...prev,
-        { role: 'assistant', text: `Prédiction Forecastro impossible (${message}).` },
+        {
+          role: 'assistant',
+          text: `Prédiction Forecastro impossible (${message}).`,
+        },
       ]);
     } finally {
       setResearchBusy(false);
@@ -177,7 +183,10 @@ export function AssistantPanel({
       </div>
 
       {focusOnMount ? (
-        <form className="assistant__composer assistant__search" onSubmit={predict}>
+        <form
+          className="assistant__composer assistant__search"
+          onSubmit={predict}
+        >
           <label className="visually-hidden" htmlFor="forecast-search">
             Nouvelle recherche Forecastro
           </label>

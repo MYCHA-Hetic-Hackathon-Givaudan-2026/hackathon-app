@@ -279,7 +279,11 @@ async function relayData(
 
 function isForecastroHealth(body: unknown): boolean {
   if (!body || typeof body !== 'object') return false;
-  const health = body as { status?: unknown; modele?: unknown; en_cours?: unknown };
+  const health = body as {
+    status?: unknown;
+    modele?: unknown;
+    en_cours?: unknown;
+  };
   return (
     health.status === 'ok' &&
     typeof health.modele === 'boolean' &&
@@ -387,10 +391,7 @@ app.get('/api/forecast/:id', async (req, res) => {
     `/forecast/${encodeURIComponent(id)}`,
     { headers: dataHeaders() },
     (body) =>
-      body &&
-      typeof body === 'object' &&
-      'statut' in body &&
-      'mot_cle' in body
+      body && typeof body === 'object' && 'statut' in body && 'mot_cle' in body
         ? null
         : 'Data : réponse forecast inattendue',
   );
