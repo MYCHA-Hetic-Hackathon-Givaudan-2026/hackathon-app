@@ -1,0 +1,20 @@
+---
+description: Vérifie que les scripts db/init sont appliqués et exécute ceux qui manquent
+alwaysApply: true
+---
+
+# Base : scripts manquants
+
+Postgres ne joue `db/init/*.sql` que lorsque `db/data/` est vide. Une base déjà créée ignore les scripts ajoutés ensuite.
+
+Dès qu'une requête échoue avec `42P01` (relation inexistante), ou que les seeds d'un script sont absents, lancer `npm run db:ensure`. `npm run dev` le fait déjà via `predev`.
+
+`db/ensure-init.mjs` lit `db/init/*.sql` dans l'ordre des noms et interroge `DATABASE_URL` (`api/.env`, sinon `postgres://app:app@db:5432/app`) :
+
+- une table de `CREATE TABLE` absente → exécuter le fichier entier ;
+- une table de `INSERT` vide → exécuter la partie `INSERT` ;
+- schéma et lignes déjà là → ne pas rejouer le fichier.
+
+Un changement sur un script déjà appliqué ne sera pas repris. Ajouter un nouveau fichier numéroté (`006-….sql`). Ne pas supprimer `db/data/` pour rattraper un script, sauf demande explicite de tout réinitialiser.
+
+Exemple : `signaux` absent alors que `db/init/003-signaux.sql` existe → appliquer `003-signaux.sql`, puis `004` et `005` s'ils manquent encore.
