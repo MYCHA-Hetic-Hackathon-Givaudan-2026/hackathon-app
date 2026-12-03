@@ -2,6 +2,8 @@
 
 **Lien public :** [https://hackathon-app-o1ly.onrender.com](https://hackathon-app-o1ly.onrender.com) — procédure : [`docs/deploy-render-neon.md`](docs/deploy-render-neon.md).
 
+Le globe et ses 45 signaux sont le seed SQL, pas la base Forecastro. Les réponses marquées `cache` viennent de [`api/data/ai-cache.json`](api/data/ai-cache.json) (12 textes générés puis figés). Sans `DATA_AI_URL`, les routes Data répondent 503.
+
 Monolithe du hackathon HETIC × Givaudan 2026, dépôt [`MYCHA-Hetic-Hackathon-Givaudan-2026/hackathon-app`](https://github.com/MYCHA-Hetic-Hackathon-Givaudan-2026/hackathon-app).
 Il donne à toute l'organisation le même poste de travail : API, front, PostgreSQL et un modèle local.
 ---

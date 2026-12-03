@@ -70,6 +70,10 @@ Puis ouvrir `https://<app>.onrender.com/` (globe). Cold start Free ≈ 1 minute.
 1. Coller l’URL `https://` dans la **feuille des groupes**.
 2. Mettre la même URL en tête du `README.md` (section Lien public).
 
+## 6. Rappel jusqu’au 31 décembre 2026
+
+Ouvrir le lien public une fois par semaine, pour limiter la surprise du cold start le jour J. Dates restantes après la recette du 2 décembre : 9, 16, 23 et 30 décembre. Le 30 décembre est le dernier contrôle avant l’échéance. Liste à cocher : issue [#58](https://github.com/MYCHA-Hetic-Hackathon-Givaudan-2026/hackathon-app/issues/58).
+
 ## Hors périmètre de ce lot
 
 Cache IA / bandeau démo (#46). ADR 0008 rédaction finale (#48).
