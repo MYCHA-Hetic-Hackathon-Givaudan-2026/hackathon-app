@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { feature, mesh } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
-import { drawGlobe, type GlobeMarker } from '../lib/globe/drawGlobe';
+import {
+  drawGlobe,
+  type CountryCollection,
+  type GlobeMarker,
+  type HeatPaint,
+} from '../lib/globe/drawGlobe';
 import { hitAt, hitsNear, type Hit } from '../lib/globe/hitTest';
 import {
   clampLatRotation,
+  createFlatProjection,
   createGlobeProjection,
   easeInOutCubic,
   focusRotation,
@@ -37,6 +43,10 @@ type GlobeCanvasProps = {
   onSelect: (id: number | null) => void;
   shiftX?: number;
   view?: GlobeView | null;
+  /** Carte plate (sélection produit / sujet). */
+  flat?: boolean;
+  heat?: HeatPaint | null;
+  highlightCountryId?: string | null;
   /** Infos signal pour le tooltip hover (nom, profil, conf…). */
   signalById?: (id: number) => {
     nom: string;
@@ -66,6 +76,8 @@ type AnimState = {
 const WORLD_URL = '/world-countries.json';
 const FOCUS_MS = 950;
 const IDLE_SPIN_AFTER_MS = 2500;
+/** Fondu 3D ↔ 2D : sous 400 ms. */
+const FLAT_MS = 320;
 /** Aligné Forecastro : 0.7 → 8 (molette + boutons). */
 const ZOOM_MIN = 0.7;
 const ZOOM_MAX = 8;
@@ -77,6 +89,9 @@ export function GlobeCanvas({
   onSelect,
   shiftX = 0,
   view = null,
+  flat = false,
+  heat = null,
+  highlightCountryId = null,
   signalById,
 }: GlobeCanvasProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -87,6 +102,9 @@ export function GlobeCanvas({
   const shiftRef = useRef(shiftX);
   const onSelectRef = useRef(onSelect);
   const signalByIdRef = useRef(signalById);
+  const flatRef = useRef(flat);
+  const heatRef = useRef(heat);
+  const highlightRef = useRef(highlightCountryId);
 
   markersRef.current = markers;
   selectedRef.current = selectedId;
@@ -94,6 +112,9 @@ export function GlobeCanvas({
   shiftRef.current = shiftX;
   onSelectRef.current = onSelect;
   signalByIdRef.current = signalById;
+  flatRef.current = flat;
+  heatRef.current = heat;
+  highlightRef.current = highlightCountryId;
 
   const focusIdRef = useRef<number | null>(null);
   const apiRef = useRef<{
@@ -113,7 +134,8 @@ export function GlobeCanvas({
     const canvas = canvasRef.current;
     if (!wrap || !canvas) return;
 
-    const projection = createGlobeProjection();
+    const globeProj = createGlobeProjection();
+    const flatProj = createFlatProjection();
     let rot: Rotation = [-15, -25, 0];
     let zoom = 1;
     let hits: Hit[] = [];
@@ -121,6 +143,7 @@ export function GlobeCanvas({
     let anim: AnimState | null = null;
     let lastInteract = 0;
     let land: ReturnType<typeof feature> | null = null;
+    let countries: CountryCollection | null = null;
     let borders: ReturnType<typeof mesh> | null = null;
     let cw = 0;
     let ch = 0;
@@ -129,6 +152,14 @@ export function GlobeCanvas({
     let raf = 0;
     let cancelled = false;
     let hoverId: number | null = null;
+    let flatDrawn = flatRef.current;
+    let fade = 1;
+    let flatAnim: {
+      from: number;
+      to: number;
+      start: number;
+      target: boolean;
+    } | null = null;
 
     const resize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -282,10 +313,8 @@ export function GlobeCanvas({
       const nz = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zoom * f));
       if (nz > zoom) {
         const rc = canvas.getBoundingClientRect();
-        const g = projection.invert?.([
-          e.clientX - rc.left,
-          e.clientY - rc.top,
-        ]);
+        const proj = flatDrawn ? flatProj : globeProj;
+        const g = proj.invert?.([e.clientX - rc.left, e.clientY - rc.top]);
         if (g && !Number.isNaN(g[0])) {
           const k = Math.min(0.35, (nz / zoom - 1) * 1.2);
           let d0 = -g[0] - rot[0];
@@ -306,16 +335,43 @@ export function GlobeCanvas({
       prevT = now;
       const t = now / 1000;
 
-      const sel = selectedRef.current;
-      if (sel != null && focusIdRef.current !== sel) {
-        const m = markersRef.current.find((r) => r.id === sel);
-        if (m) {
-          flyTo(m.lon, m.lat, Math.max(zoom, 1.8), FOCUS_MS);
-          lastInteract = now;
+      const wantFlat = flatRef.current;
+      if (wantFlat !== flatDrawn && !flatAnim) {
+        flatAnim = {
+          from: 1,
+          to: 0,
+          start: now,
+          target: wantFlat,
+        };
+      }
+      if (flatAnim) {
+        const k = Math.min(1, (now - flatAnim.start) / (FLAT_MS / 2));
+        fade = flatAnim.from + (flatAnim.to - flatAnim.from) * k;
+        if (k >= 1) {
+          if (flatAnim.to === 0) {
+            flatDrawn = flatAnim.target;
+            rot = flatDrawn ? [0, 0, 0] : [-15, -25, 0];
+            zoom = 1;
+            flatAnim = { from: 0, to: 1, start: now, target: flatDrawn };
+          } else {
+            fade = 1;
+            flatAnim = null;
+          }
         }
-        focusIdRef.current = sel;
-      } else if (sel == null) {
-        focusIdRef.current = null;
+      }
+
+      const sel = selectedRef.current;
+      if (!flatDrawn) {
+        if (sel != null && focusIdRef.current !== sel) {
+          const m = markersRef.current.find((r) => r.id === sel);
+          if (m) {
+            flyTo(m.lon, m.lat, Math.max(zoom, 1.8), FOCUS_MS);
+            lastInteract = now;
+          }
+          focusIdRef.current = sel;
+        } else if (sel == null) {
+          focusIdRef.current = null;
+        }
       }
 
       if (anim) {
@@ -326,6 +382,7 @@ export function GlobeCanvas({
         if (k >= 1) anim = null;
       } else if (
         !drag &&
+        !flatDrawn &&
         sel == null &&
         now - lastInteract > IDLE_SPIN_AFTER_MS
       ) {
@@ -339,7 +396,7 @@ export function GlobeCanvas({
           width: cw,
           height: ch,
           dpr,
-          projection,
+          projection: flatDrawn ? flatProj : globeProj,
           rotation: rot,
           zoom,
           timeSec: t,
@@ -349,6 +406,11 @@ export function GlobeCanvas({
           shiftX: shiftRef.current,
           land,
           borders,
+          countries,
+          flat: flatDrawn,
+          heat: heatRef.current,
+          fade,
+          highlightCountryId: highlightRef.current,
         });
       }
 
@@ -360,7 +422,9 @@ export function GlobeCanvas({
       .then((raw: unknown) => {
         if (cancelled) return;
         const world = raw as WorldTopology;
-        land = feature(world, world.objects.countries);
+        const fc = feature(world, world.objects.countries);
+        land = fc;
+        countries = fc as unknown as CountryCollection;
         borders = mesh(world, world.objects.countries, (a, b) => a !== b);
       })
       .catch(() => {
@@ -404,7 +468,11 @@ export function GlobeCanvas({
         ref={canvasRef}
         className="map-zone__globe-canvas"
         role="img"
-        aria-label="Globe des signaux : ronds bleus pour les tendances durables, losanges argile pour les buzz"
+        aria-label={
+          flat
+            ? 'Carte plate des pays : chaleur Google Trends ou pays d’origine'
+            : 'Globe des signaux : ronds bleus pour les tendances durables, losanges argile pour les buzz'
+        }
       />
 
       {hover && hoverView ? (

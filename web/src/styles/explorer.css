@@ -2086,3 +2086,167 @@ button:disabled {
   text-transform: uppercase;
   color: var(--tr-text-dim, #6f6d66);
 }
+
+/* —— Chaleur / sujets Forecastro —— */
+.heat-panel {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--tr-radius-xl);
+  border: 1px solid var(--tr-border);
+  background: var(--tr-bg-panel);
+}
+
+.heat-panel__sujets {
+  display: grid;
+  gap: 8px;
+}
+
+.heat-panel__sujet-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.heat-sujet {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--tr-radius-md);
+  border: 1px solid var(--tr-border-strong);
+  background: transparent;
+  color: var(--tr-text);
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.heat-sujet:focus-visible,
+.heat-country:focus-visible {
+  outline: 2px solid var(--tr-focus);
+  outline-offset: 2px;
+}
+
+.heat-sujet--tendance {
+  border-color: var(--tr-tendance-border);
+}
+
+.heat-sujet--buzz {
+  border-color: var(--tr-buzz-border);
+}
+
+.heat-sujet--on {
+  background: var(--tr-active);
+}
+
+.heat-sujet__label {
+  color: var(--tr-text-muted);
+  font-size: 12px;
+  text-transform: lowercase;
+}
+
+.heat-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.heat-panel__title {
+  margin: 0;
+  font-family: var(--tr-font-display);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--tr-text-strong);
+}
+
+.heat-panel__meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.heat-verdict {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: lowercase;
+}
+
+.heat-verdict--tendance {
+  color: var(--tr-tendance-text);
+}
+
+.heat-verdict--buzz {
+  color: var(--tr-buzz-text);
+}
+
+.heat-badge {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--tr-border-strong);
+  color: var(--tr-text-muted);
+}
+
+.heat-badge--cache {
+  border-color: var(--tr-real-border);
+  background: var(--tr-real-soft);
+  color: var(--tr-real-text);
+}
+
+.heat-panel__legend,
+.heat-panel__note,
+.heat-panel__hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--tr-text-muted);
+}
+
+.heat-panel__countries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.heat-country {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--tr-radius-sm);
+  background: transparent;
+  color: var(--tr-text);
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+.heat-country:hover,
+.heat-country--on {
+  background: var(--tr-hover);
+}
+
+.heat-country__val {
+  font-variant-numeric: tabular-nums;
+  color: var(--tr-text-strong);
+}
+
+.heat-country__unit {
+  color: var(--tr-text-dim);
+  font-size: 12px;
+}
+
+@media (min-width: 960px) {
+  .heat-panel {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: start;
+  }
+}
