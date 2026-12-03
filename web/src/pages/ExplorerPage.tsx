@@ -9,8 +9,10 @@ import {
   ProductGallery,
   type GalleryItem,
 } from '../components/ProductGallery';
+import { BriefModal } from '../components/BriefModal';
 import { ProductSheet } from '../components/ProductSheet';
 import { useTheme } from '../hooks/useTheme';
+import { briefSignalOf } from '../lib/brief';
 import { CONTINENTS, continentOf } from '../lib/continents';
 import type { HeatPaint } from '../lib/globe/drawGlobe';
 import { heatFocusOf } from '../lib/globe/heatFocus';
@@ -24,7 +26,14 @@ import {
   type ResultatSource,
   type SujetResume,
 } from '../lib/resultat';
-import { fetchSignaux, type Fenetre, type Signal } from '../lib/signaux';
+import {
+  passesDecollage,
+  primaryChannelOf,
+  SIGNAL_CHANNELS,
+  type DatePresetId,
+  type SignalChannelId,
+} from '../lib/signalChannels';
+import { fetchSignaux, type Signal } from '../lib/signaux';
 import { fetchSuivis, type AgentAction, type Suivi } from '../lib/suivis';
 
 const ISO_TO_ID = iso3166 as Record<string, string>;
@@ -43,8 +52,13 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   const [showDurable, setShowDurable] = useState(true);
   const [showBuzz, setShowBuzz] = useState(true);
   const [minConfiance, setMinConfiance] = useState(50);
-  const [fenetre, setFenetre] = useState<Fenetre | null>(null);
   const [domaine, setDomaine] = useState<'all' | 'gout' | 'parfum'>('all');
+  const [datePreset, setDatePreset] = useState<DatePresetId>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [channelOff, setChannelOff] = useState<
+    Partial<Record<SignalChannelId, boolean>>
+  >({});
   const [region, setRegion] = useState<RegionFilter>('all');
   const [globeView, setGlobeView] = useState<GlobeView | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -67,6 +81,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   const [resultatMissing, setResultatMissing] = useState(false);
   const [resultatLoading, setResultatLoading] = useState(false);
   const [selectedIso, setSelectedIso] = useState<string | null>(null);
+  const [briefOpen, setBriefOpen] = useState(false);
 
   function pickRegion(next: RegionFilter) {
     setRegion(next);
@@ -93,7 +108,6 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
     fetchSignaux(
       {
         min_confiance: minConfiance,
-        fenetre,
       },
       ac.signal,
     )
@@ -110,7 +124,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
         );
       });
     return () => ac.abort();
-  }, [minConfiance, fenetre]);
+  }, [minConfiance]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -148,7 +162,16 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
     return true;
   });
 
-  const byVerdict = byDomaine.filter((s) =>
+  const byDate = byDomaine.filter((s) =>
+    passesDecollage(s.decollage, dateFrom, dateTo),
+  );
+
+  const byChannel = byDate.filter((s) => {
+    const ch = primaryChannelOf(s);
+    return !channelOff[ch];
+  });
+
+  const byVerdict = byChannel.filter((s) =>
     s.profil === 'durable' ? showDurable : showBuzz,
   );
   const regionCounts: Record<RegionFilter, number> = {
@@ -162,8 +185,8 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   };
   const byRegion =
     region === 'all'
-      ? byDomaine
-      : byDomaine.filter((s) => continentOf(s.cc) === region);
+      ? byChannel
+      : byChannel.filter((s) => continentOf(s.cc) === region);
   const visible = byRegion.filter((s) =>
     s.profil === 'durable' ? showDurable : showBuzz,
   );
@@ -171,6 +194,12 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   const countBuzz = byRegion.filter((s) => s.profil === 'buzz').length;
   const countGout = signaux.filter((s) => s.domaine !== 'Parfum').length;
   const countParfum = signaux.filter((s) => s.domaine === 'Parfum').length;
+  const channelCounts = Object.fromEntries(
+    SIGNAL_CHANNELS.map((c) => [
+      c.id,
+      byDate.filter((s) => primaryChannelOf(s) === c.id).length,
+    ]),
+  ) as Record<SignalChannelId, number>;
 
   useEffect(() => {
     if (selectedId == null) return;
@@ -334,6 +363,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
     setSelectedId(null);
     setSelectedSujet(null);
     setSelectedIso(null);
+    setBriefOpen(false);
   }
 
   function handleAgentAction(action: AgentAction) {
@@ -416,10 +446,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             source={resultatSource}
             loading={resultatLoading}
             onClose={closeSheet}
-            onBrief={() => {
-              setChatOpen(true);
-              showToast(`Demandez à ASTRA un brief sur « ${motCle} »`);
-            }}
+            onBrief={() => setBriefOpen(true)}
           />
         ) : null}
 
@@ -432,7 +459,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             >
               <button
                 type="button"
-                className="tr-pill"
+                className="map-zone__mode-btn"
                 aria-pressed={!globe3d}
                 onClick={() => setGlobe3d(false)}
               >
@@ -440,7 +467,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
               </button>
               <button
                 type="button"
-                className="tr-pill"
+                className="map-zone__mode-btn"
                 aria-pressed={globe3d}
                 onClick={() => setGlobe3d(true)}
               >
@@ -511,8 +538,6 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             countBuzz={countBuzz}
             minConfiance={minConfiance}
             onMinConfianceChange={setMinConfiance}
-            fenetre={fenetre}
-            onFenetreChange={setFenetre}
             domaine={domaine}
             onDomaineChange={setDomaine}
             countGout={countGout}
@@ -520,6 +545,24 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             region={region}
             onRegionChange={pickRegion}
             regionCounts={regionCounts}
+            datePreset={datePreset}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateChange={({ preset, from, to }) => {
+              setDatePreset(preset);
+              setDateFrom(from);
+              setDateTo(to);
+            }}
+            channelOff={channelOff}
+            onToggleChannel={(id) =>
+              setChannelOff((prev) => {
+                const next = { ...prev, [id]: !prev[id] };
+                const allOff = SIGNAL_CHANNELS.every((c) => next[c.id]);
+                return allOff ? {} : next;
+              })
+            }
+            channelCounts={channelCounts}
+            shownCount={visible.length}
           />
 
           <ProductGallery
@@ -541,6 +584,20 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
           </div>
         </section>
       </div>
+
+      {briefOpen && motCle ? (
+        <BriefModal
+          signal={briefSignalOf({
+            titre: motCle,
+            signal: selected,
+            resultat,
+          })}
+          resultat={resultat}
+          startWithSend
+          onClose={() => setBriefOpen(false)}
+          onToast={showToast}
+        />
+      ) : null}
 
       {chatOpen ? (
         <div className="astra-popup">
@@ -619,7 +676,18 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
 
       {toast ? (
         <div className="explorer-toast" role="status">
-          <span className="explorer-toast__dot" aria-hidden="true" />
+          <span className="explorer-toast__dot" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M5 12l5 5 9-10" />
+            </svg>
+          </span>
           {toast}
         </div>
       ) : null}
