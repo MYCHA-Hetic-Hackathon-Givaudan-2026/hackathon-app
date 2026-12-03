@@ -23,6 +23,120 @@ type ProductSheetProps = {
   onBrief: () => void;
 };
 
+const DASH = '—';
+
+/** Affiche une date ISO `YYYY-MM-DD` en français court (`30 nov. 2026`). */
+function formatDay(iso: string | null | undefined): string {
+  if (!iso) return DASH;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return iso;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('fr-FR', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** Mois `YYYY-MM` ou `YYYYMM` → `janv. 2026`. */
+function formatMonth(raw: string | null | undefined): string {
+  if (!raw) return DASH;
+  if (/^\d{4}-\d{2}$/.test(raw)) {
+    return formatYm(raw.slice(0, 4) + raw.slice(5, 7));
+  }
+  if (/^\d{6}$/.test(raw)) return formatYm(raw);
+  return raw;
+}
+
+/**
+ * Fin de lecture de la courbe : `prediction.fenetre` du type « fin T0+N »
+ * → dernier jour du mois t0+N. Sinon tiret (pas d’invention hors contrat).
+ */
+function courbeLueJusquau(
+  t0: string | null | undefined,
+  fenetre: string | null | undefined,
+): string {
+  if (!t0 || !fenetre) return DASH;
+  const offset = /T0\+(\d+)/i.exec(fenetre);
+  if (!offset) return DASH;
+  const ym = /^\d{4}-\d{2}$/.test(t0)
+    ? t0
+    : /^\d{6}$/.test(t0)
+      ? `${t0.slice(0, 4)}-${t0.slice(4, 6)}`
+      : null;
+  if (!ym) return DASH;
+  const y = Number(ym.slice(0, 4));
+  const mo = Number(ym.slice(5, 7));
+  if (!y || !mo) return DASH;
+  // Dernier jour du mois t0 + N (Date.UTC mois+1 jour 0).
+  const end = new Date(Date.UTC(y, mo - 1 + Number(offset[1]) + 1, 0));
+  return end.toLocaleDateString('fr-FR', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** Libellé + pastille i ; bulle via data-tip (maquette v23). */
+function TipLabel({
+  label,
+  tip,
+  align = 'left',
+  tone = 'plain',
+}: {
+  label: string;
+  tip: string;
+  align?: 'left' | 'right';
+  tone?: 'plain' | 'kicker';
+}) {
+  const cls = [
+    'sheet-tip',
+    tone === 'kicker' ? 'sheet-tip--kicker' : null,
+    align === 'right' ? 'sheet-tip--right' : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <span
+      className={cls}
+      tabIndex={0}
+      data-tip={tip}
+      aria-label={`${label}. ${tip}`}
+    >
+      {label}
+      <span className="sheet-tip__i" aria-hidden="true">
+        i
+      </span>
+    </span>
+  );
+}
+
+function DateCell({
+  label,
+  value,
+  tip,
+  tipAlign = 'left',
+}: {
+  label: string;
+  value: string;
+  tip?: string;
+  tipAlign?: 'left' | 'right';
+}) {
+  return (
+    <div className="product-sheet__date">
+      {tip ? (
+        <TipLabel label={label} tip={tip} align={tipAlign} tone="kicker" />
+      ) : (
+        <span className="tr-kicker">{label}</span>
+      )}
+      <strong>{value || DASH}</strong>
+    </div>
+  );
+}
+
 function Accordion({
   title,
   children,
@@ -35,7 +149,20 @@ function Accordion({
   return (
     <details className="product-sheet__acc" open={defaultOpen || undefined}>
       <summary className="product-sheet__acc-sum">
-        <span className="product-sheet__acc-mark" aria-hidden="true" />
+        <span className="product-sheet__acc-mark" aria-hidden="true">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </span>
         {title}
       </summary>
       <div className="product-sheet__acc-body">{children}</div>
@@ -161,23 +288,39 @@ export function ProductSheet({
         </p>
         <div className="product-sheet__badges">
           {label ? (
-            <span className={`heat-verdict heat-verdict--${label}`}>
-              {label}
+            <span
+              className={
+                label === 'buzz'
+                  ? 'sheet-pill sheet-pill--buzz'
+                  : 'sheet-pill sheet-pill--tendance'
+              }
+            >
+              <span
+                className={
+                  label === 'buzz'
+                    ? 'sheet-pill__sym sheet-pill__sym--buzz'
+                    : 'sheet-pill__sym sheet-pill__sym--tendance'
+                }
+                aria-hidden="true"
+              />
+              {label === 'buzz' ? 'Buzz' : 'Tendance durable'}
             </span>
           ) : null}
           {net ? (
-            <span className="product-sheet__badge">Verdict {net}</span>
-          ) : null}
-          {source ? (
             <span
               className={
-                source === 'cache'
-                  ? 'heat-badge heat-badge--cache'
-                  : 'heat-badge'
+                net === 'serré'
+                  ? 'sheet-pill sheet-pill--serre'
+                  : 'sheet-pill sheet-pill--net'
               }
             >
-              {source === 'cache' ? 'Données réelles' : 'direct'}
+              Verdict {net}
             </span>
+          ) : null}
+          {source === 'cache' ? (
+            <span className="sheet-pill sheet-pill--real">Données réelles</span>
+          ) : source === 'direct' ? (
+            <span className="sheet-pill sheet-pill--real">direct</span>
           ) : null}
         </div>
       </header>
@@ -201,6 +344,10 @@ export function ProductSheet({
           >
             <div className="product-sheet__gauge-labels">
               <span>Buzz</span>
+              <TipLabel
+                label="Force du verdict"
+                tip={`Score du modèle : ${score.toLocaleString('fr-FR')}. Négatif = tendance, positif = buzz. Ce n’est pas une probabilité : plus il est loin de 0, plus le verdict est franc. Proche de 0 (moins de 0,2) = verdict serré.`}
+              />
               <span>Tendance</span>
             </div>
             <div className="product-sheet__gauge-track">
@@ -209,11 +356,6 @@ export function ProductSheet({
                 style={{ left: `${gauge}%` }}
               />
             </div>
-            <p className="product-sheet__gauge-cap">
-              Force du verdict (score{' '}
-              {score.toLocaleString('fr-FR', { maximumFractionDigits: 3 })}, ce
-              n’est pas un pourcentage)
-            </p>
           </div>
         ) : signal ? (
           <div
@@ -232,34 +374,33 @@ export function ProductSheet({
         ) : null}
 
         <div className="product-sheet__dates">
-          <div>
-            <span className="tr-kicker">Décollage</span>
-            <strong>
-              {pred?.t0
-                ? pred.t0
-                : signal?.decollage
-                  ? formatYm(signal.decollage)
-                  : '—'}
-            </strong>
-          </div>
-          <div>
-            <span className="tr-kicker">
-              {resultat ? 'Jugé le' : 'Prédit en'}
-            </span>
-            <strong>
-              {resultat?.detecte_le ??
-                (signal?.predit_en ? formatYm(signal.predit_en) : '—')}
-            </strong>
-          </div>
-          <div>
-            <span className="tr-kicker">
-              {resultat ? 'Dernière veille' : 'Vérifiable en'}
-            </span>
-            <strong>
-              {resultat?.veille?.dernier_releve ??
-                (signal?.verifiable_en ? formatYm(signal.verifiable_en) : '—')}
-            </strong>
-          </div>
+          <DateCell
+            label="Décollage"
+            value={formatMonth(pred?.t0 ?? signal?.decollage)}
+            tip="Le mois où les recherches Google ont nettement décollé, d’après la courbe mondiale."
+          />
+          <DateCell
+            label="Courbe lue jusqu’au"
+            value={courbeLueJusquau(pred?.t0, pred?.fenetre)}
+            tip="Le modèle lit la courbe hebdomadaire jusqu’à 2 mois après le décollage, pas au-delà."
+            tipAlign="right"
+          />
+          <DateCell
+            label="Jugé le"
+            value={
+              resultat?.detecte_le
+                ? formatDay(resultat.detecte_le)
+                : formatMonth(signal?.predit_en)
+            }
+          />
+          <DateCell
+            label="Dernière veille"
+            value={
+              resultat?.veille?.dernier_releve
+                ? formatDay(resultat.veille.dernier_releve)
+                : formatMonth(signal?.verifiable_en)
+            }
+          />
         </div>
 
         {!resultat && !loading ? (
@@ -538,6 +679,19 @@ export function ProductSheet({
           className="product-sheet__brief"
           onClick={onBrief}
         >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 3L10 14M21 3l-7 18-4-7-7-4z" />
+          </svg>
           Envoyer le brief
         </button>
       </footer>
