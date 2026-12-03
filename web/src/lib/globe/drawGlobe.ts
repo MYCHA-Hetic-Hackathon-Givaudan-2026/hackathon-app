@@ -195,8 +195,29 @@ export function drawGlobe(args: DrawGlobeArgs): Hit[] {
     rgb: string;
   } | null = null;
 
-  if (!flat) {
+  if (!flat || !heat) {
     for (const r of markers) {
+      if (flat) {
+        const p = projection([r.lon, r.lat]);
+        if (!p) continue;
+        const [x, y] = p;
+        const isT = r.profil === 'durable';
+        const rgb = isT ? '134,182,239' : '217,119,87';
+        const base = 3.2;
+        hits.push({ id: r.id, x, y });
+        ctx.fillStyle = `rgba(${rgb},0.95)`;
+        ctx.beginPath();
+        ctx.arc(x, y, base, 0, Math.PI * 2);
+        ctx.fill();
+        if (selectedId === r.id) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(x, y, base + 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        continue;
+      }
       const ll: [number, number] = [r.lon, r.lat];
       const dist = geoDistance(ll, center);
       if (dist > Math.PI / 2 - 0.04) continue;

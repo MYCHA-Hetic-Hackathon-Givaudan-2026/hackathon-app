@@ -4,11 +4,14 @@ import { FiltersBar, type RegionFilter } from '../components/FiltersBar';
 import { FollowMenu } from '../components/FollowMenu';
 import { GlobeCanvas, type GlobeView } from '../components/GlobeCanvas';
 import { Header } from '../components/Header';
-import { HeatPanel, type HeatMode } from '../components/HeatPanel';
-import { SignalReport } from '../components/SignalReport';
+import {
+  buildGalleryItems,
+  ProductGallery,
+  type GalleryItem,
+} from '../components/ProductGallery';
+import { ProductSheet } from '../components/ProductSheet';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { useTheme } from '../hooks/useTheme';
-import { simulateCacheLatency } from '../lib/aiLatency';
 import { CONTINENTS, continentOf } from '../lib/continents';
 import type { HeatPaint } from '../lib/globe/drawGlobe';
 import { drawOrb } from '../lib/globe/drawOrb';
@@ -23,20 +26,11 @@ import {
   type SujetResume,
 } from '../lib/resultat';
 import { fetchSignaux, type Fenetre, type Signal } from '../lib/signaux';
-import {
-  createSuivi,
-  createVeille,
-  deleteSuivi,
-  fetchSuivis,
-  fetchVeilles,
-  type AgentAction,
-  type Suivi,
-  type Veille,
-} from '../lib/suivis';
+import { fetchSuivis, type AgentAction, type Suivi } from '../lib/suivis';
 
 const ISO_TO_ID = iso3166 as Record<string, string>;
 
-/** Décale le globe quand le panneau rapport est ouvert. */
+/** Décale la carte quand la fiche est ouverte. */
 const GLOBE_SHIFT_X = -120;
 
 /** Vue d'ensemble quand on quitte un filtre de région. */
@@ -63,13 +57,11 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [suivis, setSuivis] = useState<Suivi[]>([]);
   const [followMenuOpen, setFollowMenuOpen] = useState(false);
-  const [followBusyId, setFollowBusyId] = useState<number | null>(null);
   const [followError, setFollowError] = useState<string | null>(null);
-  const [veilleBusyId, setVeilleBusyId] = useState<number | null>(null);
-  const [veillesBySuivi, setVeillesBySuivi] = useState<
-    Record<number, Veille[]>
-  >({});
-  const [chatOpen, setChatOpen] = useState(true);
+  /** ASTRA masqué par défaut ; ouvert si on arrive via « Nouvelle recherche ». */
+  const [chatOpen, setChatOpen] = useState(focusAssistant);
+  /** Carte 2D par défaut ; true = globe 3D. */
+  const [globe3d, setGlobe3d] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sujets, setSujets] = useState<SujetResume[]>([]);
   const [sujetsSource, setSujetsSource] = useState<ResultatSource | null>(null);
@@ -80,6 +72,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   );
   const [resultatError, setResultatError] = useState<string | null>(null);
   const [resultatMissing, setResultatMissing] = useState(false);
+  const [resultatLoading, setResultatLoading] = useState(false);
   const [selectedIso, setSelectedIso] = useState<string | null>(null);
   const orbRef = useRef<HTMLCanvasElement>(null);
 
@@ -168,12 +161,12 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
     const canvas = orbRef.current;
     if (!canvas) return;
     if (reduceMotion) {
-      drawOrb(canvas, 0, { size: 92 });
+      drawOrb(canvas, 0, { size: 56 });
       return;
     }
     let raf = 0;
     const tick = (now: number) => {
-      drawOrb(canvas, now / 1000, { size: 92 });
+      drawOrb(canvas, now / 1000, { size: 56 });
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -232,14 +225,9 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
       : (visible.find((s) => s.id === selectedId) ??
         suivis.find((s) => s.signal_id === selectedId)?.signal ??
         null);
-  const reportOpen = selected != null;
-  const selectedSuivi =
-    selectedId == null
-      ? undefined
-      : suivis.find((s) => s.signal_id === selectedId);
-
   const motCle = selectedSujet ?? selected?.nom ?? null;
-  const flat = motCle != null;
+  const sheetOpen = motCle != null;
+  const flat = !globe3d;
 
   useEffect(() => {
     if (!motCle) {
@@ -247,12 +235,16 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
       setResultatSource(null);
       setResultatError(null);
       setResultatMissing(false);
+      setResultatLoading(false);
       setSelectedIso(null);
       return;
     }
     const ac = new AbortController();
     setResultatError(null);
     setResultatMissing(false);
+    setResultatLoading(true);
+    setResultat(null);
+    setResultatSource(null);
     fetchResultat(motCle, ac.signal)
       .then((row) => {
         if (!row) {
@@ -273,6 +265,9 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             ? err.message
             : 'Impossible de charger le résultat',
         );
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setResultatLoading(false);
       });
     return () => ac.abort();
   }, [motCle]);
@@ -289,18 +284,8 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             ? 'tendance'
             : null;
 
-  const heatMode: HeatMode = !motCle
-    ? 'missing'
-    : resultatError
-      ? 'error'
-      : regions.length > 0
-        ? 'heat'
-        : resultatMissing || !resultat
-          ? 'origin'
-          : 'missing';
-
   let heat: HeatPaint | null = null;
-  if (flat) {
+  if (flat && (regions.length > 0 || (selected?.cc && resultatMissing))) {
     const css = getComputedStyle(document.documentElement);
     const rgb =
       (verdictLabel === 'buzz'
@@ -326,96 +311,41 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
       maxOpacity,
       mutedRgb,
       originId:
-        heatMode === 'origin' && selected?.cc
+        regions.length === 0 && selected?.cc
           ? (ISO_TO_ID[selected.cc] ?? null)
           : null,
     };
   }
-  // theme force le recalcul des RGB canvas (tokens clair/sombre)
   void theme;
+  void sujetsSource;
+  void resultatError;
 
   const highlightCountryId = selectedIso
     ? (ISO_TO_ID[selectedIso] ?? null)
     : null;
 
-  useEffect(() => {
-    if (!selectedSuivi) return;
-    if (!selectedSuivi.has_veille) return;
-    if (veillesBySuivi[selectedSuivi.id]) return;
-    const ac = new AbortController();
-    fetchVeilles(selectedSuivi.id, ac.signal)
-      .then((rows) => {
-        setVeillesBySuivi((prev) => ({ ...prev, [selectedSuivi.id]: rows }));
-      })
-      .catch(() => {
-        /* historique optionnel à l'affichage */
-      });
-    return () => ac.abort();
-  }, [selectedSuivi, veillesBySuivi]);
+  const galleryItems = buildGalleryItems(sujets, visible);
+  const selectedGalleryKey = selectedSujet
+    ? `r:${selectedSujet}`
+    : selectedId != null
+      ? `s:${selectedId}`
+      : null;
 
-  function upsertSuivi(row: Suivi) {
-    setSuivis((prev) => [row, ...prev.filter((s) => s.id !== row.id)]);
+  function pickGalleryItem(item: GalleryItem) {
+    setSelectedIso(null);
+    if (item.kind === 'resultat') {
+      setSelectedId(null);
+      setSelectedSujet(item.sujet);
+      return;
+    }
+    setSelectedSujet(null);
+    setSelectedId(item.id);
   }
 
-  async function toggleFollow(signalId: number) {
-    const existing = suivis.find((s) => s.signal_id === signalId);
-    setFollowBusyId(signalId);
-    setFollowError(null);
-    try {
-      if (existing) {
-        await deleteSuivi(existing.id);
-        setSuivis((prev) => prev.filter((s) => s.id !== existing.id));
-        setVeillesBySuivi((prev) => {
-          const next = { ...prev };
-          delete next[existing.id];
-          return next;
-        });
-      } else {
-        const created = await createSuivi(signalId);
-        upsertSuivi(created);
-      }
-    } catch (err: unknown) {
-      setFollowError(
-        err instanceof Error ? err.message : 'Action suivi impossible',
-      );
-    } finally {
-      setFollowBusyId(null);
-    }
-  }
-
-  async function activateVeille(signalId: number) {
-    setVeilleBusyId(signalId);
-    setFollowError(null);
-    try {
-      let suivi = suivis.find((s) => s.signal_id === signalId);
-      if (!suivi) {
-        suivi = await createSuivi(signalId);
-        upsertSuivi(suivi);
-      }
-      const veille = await createVeille(suivi.id);
-      await simulateCacheLatency(veille.source);
-      if (veille.persisted === false) {
-        setFollowError(veille.texte);
-        return;
-      }
-      upsertSuivi({ ...suivi, has_veille: true });
-      setVeillesBySuivi((prev) => ({
-        ...prev,
-        [suivi.id]: [veille, ...(prev[suivi.id] ?? [])],
-      }));
-      const nom =
-        suivi.signal.nom ??
-        signaux.find((s) => s.id === signalId)?.nom ??
-        'signal';
-      setToast(`Veille activée · ${nom}`);
-      setSelectedId(signalId);
-    } catch (err: unknown) {
-      setFollowError(
-        err instanceof Error ? err.message : 'Veille IA impossible',
-      );
-    } finally {
-      setVeilleBusyId(null);
-    }
+  function closeSheet() {
+    setSelectedId(null);
+    setSelectedSujet(null);
+    setSelectedIso(null);
   }
 
   function handleAgentAction(action: AgentAction) {
@@ -444,15 +374,6 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
           .catch(() => undefined);
         return prev;
       });
-      if (action.veille) {
-        setVeillesBySuivi((prev) => ({
-          ...prev,
-          [action.suivi_id!]: [
-            action.veille!,
-            ...(prev[action.suivi_id!] ?? []),
-          ],
-        }));
-      }
       const nom =
         signaux.find((s) => s.id === signalId)?.nom ??
         suivis.find((s) => s.signal_id === signalId)?.signal.nom;
@@ -488,27 +409,38 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
           setSelectedId(id);
         }}
       />
-      <div
-        className={
-          chatOpen ? 'explorer__body' : 'explorer__body explorer__body--wide'
-        }
-      >
-        <AssistantPanel
-          focusOnMount={focusAssistant}
-          open={chatOpen}
-          onClose={() => setChatOpen(false)}
-          selectedSignalId={selectedId}
-          selectedSignalName={selected?.nom ?? null}
-          onAction={handleAgentAction}
-        />
+      <div className="explorer__body explorer__body--wide">
         <section className="map-zone" aria-label="Carte des signaux">
           <div
             className={
-              reportOpen
+              sheetOpen
                 ? 'map-zone__stage map-zone__stage--report'
                 : 'map-zone__stage'
             }
           >
+            <div
+              className="map-zone__mode"
+              role="group"
+              aria-label="Mode carte"
+            >
+              <button
+                type="button"
+                className="tr-pill"
+                aria-pressed={!globe3d}
+                onClick={() => setGlobe3d(false)}
+              >
+                Carte 2D
+              </button>
+              <button
+                type="button"
+                className="tr-pill"
+                aria-pressed={globe3d}
+                onClick={() => setGlobe3d(true)}
+              >
+                Globe 3D
+              </button>
+            </div>
+
             <GlobeCanvas
               markers={markers}
               selectedId={selectedId}
@@ -517,7 +449,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
                 setSelectedSujet(null);
                 setSelectedId(id);
               }}
-              shiftX={reportOpen ? GLOBE_SHIFT_X : 0}
+              shiftX={sheetOpen ? GLOBE_SHIFT_X : 0}
               view={globeView}
               flat={flat}
               heat={heat}
@@ -560,43 +492,18 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
               </p>
             ) : null}
 
-            {!chatOpen ? (
-              <button
-                type="button"
-                className="map-zone__astra"
-                onClick={() => setChatOpen(true)}
-                aria-label="Afficher ASTRA"
-              >
-                <canvas
-                  ref={orbRef}
-                  width={92}
-                  height={92}
-                  aria-hidden="true"
-                />
-                <span>ASTRA</span>
-              </button>
-            ) : null}
-
-            {selected ? (
-              <SignalReport
-                key={selected.id}
+            {sheetOpen && motCle ? (
+              <ProductSheet
+                key={motCle}
+                titre={motCle}
                 signal={selected}
-                followed={selectedSuivi != null}
-                hasVeille={selectedSuivi?.has_veille === true}
-                followBusy={followBusyId === selected.id}
-                veilleBusy={veilleBusyId === selected.id}
-                veilles={
-                  selectedSuivi ? (veillesBySuivi[selectedSuivi.id] ?? []) : []
-                }
-                onToggleFollow={() => void toggleFollow(selected.id)}
-                onActivateVeille={() => void activateVeille(selected.id)}
-                onClose={() => setSelectedId(null)}
-                onToast={showToast}
-                onAskVeille={(nom) => {
+                resultat={resultat}
+                source={resultatSource}
+                loading={resultatLoading}
+                onClose={closeSheet}
+                onBrief={() => {
                   setChatOpen(true);
-                  showToast(
-                    `Demandez à ASTRA : « Fais une veille sur ${nom} »`,
-                  );
+                  showToast(`Demandez à ASTRA un brief sur « ${motCle} »`);
                 }}
               />
             ) : null}
@@ -626,38 +533,61 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             regionCounts={regionCounts}
           />
 
-          <HeatPanel
-            mode={heatMode}
-            sujet={motCle}
-            verdict={verdictLabel}
-            source={resultatSource}
-            regions={regions}
-            originLabel={selected ? `${selected.pays} (${selected.cc})` : null}
-            message={resultatError}
-            selectedIso={selectedIso}
-            onSelectIso={setSelectedIso}
-            sujets={sujets}
-            sujetsSource={sujetsSource}
-            selectedSujet={selectedSujet}
-            onSelectSujet={(sujet) => {
-              setSelectedId(null);
-              setSelectedSujet(sujet);
-              setSelectedIso(null);
-            }}
+          <ProductGallery
+            items={galleryItems}
+            selectedKey={selectedGalleryKey}
+            onSelect={pickGalleryItem}
           />
 
           <div className="map-zone__footer">
             <span>
-              <strong>{visible.length}</strong> signaux affichés
+              <strong>{galleryItems.length}</strong> produits ·{' '}
+              <strong>{visible.length}</strong> sur le globe
             </span>
             <span>
               {flat
-                ? 'Carte 2D · liste des pays au clavier à droite'
-                : 'Glisser pour tourner · cliquer un groupe pour zoomer · molette'}
+                ? 'Carte 2D · sélectionnez un produit pour la chaleur'
+                : 'Globe 3D · glisser pour tourner · molette pour zoomer'}
             </span>
           </div>
         </section>
       </div>
+
+      {chatOpen ? (
+        <div className="astra-popup">
+          <button
+            type="button"
+            className="astra-popup__backdrop"
+            aria-label="Fermer ASTRA"
+            onClick={() => setChatOpen(false)}
+          />
+          <div className="astra-popup__panel">
+            <AssistantPanel
+              focusOnMount={focusAssistant || chatOpen}
+              open
+              onClose={() => setChatOpen(false)}
+              selectedSignalId={selectedId}
+              selectedSignalName={selected?.nom ?? motCle}
+              onAction={handleAgentAction}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      <button
+        type="button"
+        className={chatOpen ? 'astra-fab astra-fab--open' : 'astra-fab'}
+        onClick={() => setChatOpen((v) => !v)}
+        aria-label={chatOpen ? 'Fermer ASTRA' : 'Ouvrir ASTRA'}
+        aria-expanded={chatOpen}
+      >
+        {chatOpen ? (
+          <span aria-hidden="true">×</span>
+        ) : (
+          <canvas ref={orbRef} width={56} height={56} aria-hidden="true" />
+        )}
+      </button>
+
       {toast ? (
         <div className="explorer-toast" role="status">
           <span className="explorer-toast__dot" aria-hidden="true" />
