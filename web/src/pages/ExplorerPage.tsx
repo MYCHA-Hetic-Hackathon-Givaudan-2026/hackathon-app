@@ -6,6 +6,7 @@ import { GlobeCanvas, type GlobeView } from '../components/GlobeCanvas';
 import { Header } from '../components/Header';
 import { HeatPanel, type HeatMode } from '../components/HeatPanel';
 import { SignalReport } from '../components/SignalReport';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { useTheme } from '../hooks/useTheme';
 import { CONTINENTS, continentOf } from '../lib/continents';
 import type { HeatPaint } from '../lib/globe/drawGlobe';
@@ -46,6 +47,7 @@ type ExplorerPageProps = {
 
 export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   const { theme, toggleTheme } = useTheme();
+  const reduceMotion = usePrefersReducedMotion();
   const [signaux, setSignaux] = useState<Signal[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -164,6 +166,10 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
     if (chatOpen) return;
     const canvas = orbRef.current;
     if (!canvas) return;
+    if (reduceMotion) {
+      drawOrb(canvas, 0, { size: 92 });
+      return;
+    }
     let raf = 0;
     const tick = (now: number) => {
       drawOrb(canvas, now / 1000, { size: 92 });
@@ -171,7 +177,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [chatOpen]);
+  }, [chatOpen, reduceMotion]);
 
   const byDomaine = signaux.filter((s) => {
     if (domaine === 'gout') return s.domaine !== 'Parfum';

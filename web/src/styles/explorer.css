@@ -2097,6 +2097,11 @@ button:disabled {
   background: var(--tr-bg-panel);
 }
 
+.heat-panel__spark {
+  color: var(--tr-tendance);
+  margin: 4px 0 2px;
+}
+
 .heat-panel__sujets {
   display: grid;
   gap: 8px;

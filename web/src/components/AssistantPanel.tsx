@@ -285,13 +285,25 @@ export function AssistantPanel({
           </div>
         ))}
         {busy ? (
-          <div className="assistant__bubble assistant__bubble--busy">
+          <div
+            className="assistant__bubble assistant__bubble--busy tr-pop"
+            aria-busy="true"
+          >
             Analyse en cours…
+            <span className="tr-typing" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
           </div>
         ) : null}
         {researchBusy ? (
-          <div className="assistant__bubble assistant__bubble--busy">
+          <div
+            className="assistant__bubble assistant__bubble--busy tr-pop"
+            aria-busy="true"
+          >
             {researchStep ?? 'Calcul en cours'}
+            <div className="tr-sk" aria-hidden="true" />
           </div>
         ) : null}
       </div>
