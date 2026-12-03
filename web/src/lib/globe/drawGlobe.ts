@@ -104,20 +104,32 @@ export function drawGlobe(args: DrawGlobeArgs): Hit[] {
     const focusLon = -rotation[0];
     const focusLat = -rotation[1];
     projection.rotate([0, 0, 0]);
-    /* Cover : remplit le cadre (recadre pôles / océans) plutôt que letterbox. */
-    projection.fitWidth(W, { type: 'Sphere' });
-    const scaleW = projection.scale();
-    projection.fitHeight(H, { type: 'Sphere' });
-    const scaleH = projection.scale();
-    projection.scale(Math.max(scaleW, scaleH) * zoom);
+    /*
+     * Cover explicite (équirectangulaire : monde = 2π × π radians).
+     * Un fitWidth/fitHeight + max peut laisser une bande vide si le
+     * recentrage focus pousse le globe hors cadre — on clamp ensuite.
+     */
+    const cover = Math.max(W / (2 * Math.PI), H / Math.PI) * 1.02 * zoom;
+    projection.scale(cover).translate([cx, cy]);
     const target = projection([focusLon, focusLat]);
     if (target) {
-      const [tx, ty] = projection.translate();
-      projection.translate([tx + (cx - target[0]), ty + (cy - target[1])]);
-    } else {
-      projection.translate([cx, cy]);
+      let tx = cx + (cx - target[0]);
+      let ty = cy + (cy - target[1]);
+      const halfW = Math.PI * cover;
+      const halfH = (Math.PI / 2) * cover;
+      if (2 * halfW > W) {
+        tx = Math.max(W - halfW, Math.min(halfW, tx));
+      } else {
+        tx = cx;
+      }
+      if (2 * halfH > H) {
+        ty = Math.max(H - halfH, Math.min(halfH, ty));
+      } else {
+        ty = cy;
+      }
+      projection.translate([tx, ty]);
     }
-    R = projection.scale();
+    R = cover;
   } else {
     R = Math.min(W, H) * 0.34 * zoom;
     projection.translate([cx, cy]).scale(R).rotate(rotation);
