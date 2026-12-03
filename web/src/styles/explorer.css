@@ -155,7 +155,7 @@ button:disabled {
   border-radius: 9px;
   background: var(--tr-clay);
   color: #fbf3ec;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -354,7 +354,7 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 1.6px;
   text-transform: uppercase;
   color: var(--tr-text-muted);
@@ -414,11 +414,11 @@ button:disabled {
 .follow-menu__badge {
   margin-left: auto;
   flex: none;
-  font-size: 11px;
+  font-size: 12px;
   padding: 4px 8px;
   border-radius: 999px;
-  background: rgba(14, 165, 233, 0.16);
-  color: #7dd3fc;
+  background: var(--tr-accent-soft);
+  color: var(--tr-accent-text);
 }
 
 .follow-menu__item-name {
@@ -620,7 +620,7 @@ button:disabled {
 
 .map-zone__eyebrow {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 1.6px;
   text-transform: uppercase;
   color: var(--tr-text-muted);
@@ -830,69 +830,110 @@ button:disabled {
   filter: brightness(1.12);
 }
 
-/* —— Filter dock —— */
-.filter-dock {
-  position: absolute;
-  left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px;
-  border-radius: 999px;
-  border: 1px solid var(--tr-border-strong);
-  background: var(--tr-bg-chrome);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--tr-shadow);
+/* —— Barre de filtres, sous la carte —— */
+.filter-bar {
+  position: relative;
 }
 
-.filter-dock__sep {
-  width: 1px;
-  height: 20px;
-  background: var(--tr-border-strong);
-  margin: 0 4px;
+.filter-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+  padding: 10px 14px;
+  border-radius: var(--tr-radius-xl);
+  border: 1px solid var(--tr-border);
+  background: var(--tr-bg-panel);
+}
+
+.filter-bar__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Région sur sa propre ligne : les sept puces restent groupées */
+.filter-bar__group:first-child {
+  flex: 1 1 100%;
+}
+
+.filter-bar__group .tr-kicker {
+  margin-right: 4px;
+}
+
+.filter-bar__more {
+  margin-left: auto;
+}
+
+/* Étroit : les régions défilent sur une ligne, au lieu de prendre quatre rangées */
+@media (max-width: 640px) {
+  .filter-bar__group:first-child {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 2px 2px 6px;
+  }
+
+  .filter-bar__group:first-child > * {
+    flex: none;
+  }
 }
 
 .tr-pill {
-  height: 40px;
-  padding: 0 15px;
-  border: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--tr-border-strong);
   border-radius: 999px;
   background: transparent;
   color: var(--tr-text-muted);
   font-size: 13px;
   font-weight: 500;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   white-space: nowrap;
 }
 
 .tr-pill:hover {
-  background: rgba(225, 224, 217, 0.07);
+  background: var(--tr-hover);
   color: var(--tr-text);
 }
 
-.tr-pill[aria-pressed='true'].tr-pill--t,
+.tr-pill:focus-visible,
+.filter-pop__reset:focus-visible,
+.filter-pop__card:focus-visible,
+.filter-pop__tab:focus-visible {
+  outline: 2px solid var(--tr-focus);
+  outline-offset: 2px;
+}
+
+/* Actif : fond, bordure et coche, jamais la couleur seule */
+.tr-pill[aria-pressed='true'] {
+  background: var(--tr-accent-soft);
+  border-color: var(--tr-accent-border);
+  color: var(--tr-accent-text);
+  font-weight: 600;
+}
+
+.tr-pill[aria-pressed='true']::before {
+  content: '\2713';
+  font-weight: 700;
+}
+
 .tr-pill--t[aria-pressed='true'] {
   background: var(--tr-tendance-soft);
+  border-color: var(--tr-tendance-border);
   color: var(--tr-tendance-text);
 }
 
-.tr-pill[aria-pressed='true'].tr-pill--b,
 .tr-pill--b[aria-pressed='true'] {
   background: var(--tr-buzz-soft);
+  border-color: var(--tr-buzz-border);
   color: var(--tr-buzz-text);
 }
 
-.tr-pill[aria-pressed='false'] {
-  opacity: 0.45;
-}
-
 .tr-pill[aria-expanded='true'] {
-  background: rgba(225, 224, 217, 0.12);
+  background: var(--tr-active);
   color: var(--tr-text);
 }
 
@@ -901,7 +942,6 @@ button:disabled {
   height: 8px;
   border-radius: 50%;
   background: var(--tr-tendance);
-  box-shadow: 0 0 10px var(--tr-tendance);
 }
 
 .tr-pill__diamond {
@@ -909,12 +949,11 @@ button:disabled {
   height: 7px;
   background: var(--tr-buzz);
   transform: rotate(45deg);
-  box-shadow: 0 0 10px var(--tr-buzz);
 }
 
 .tr-pill__cnt {
   font-variant-numeric: tabular-nums;
-  opacity: 0.6;
+  font-weight: 600;
 }
 
 .tr-pill__badge {
@@ -924,7 +963,7 @@ button:disabled {
   border-radius: 10px;
   background: var(--tr-accent);
   color: var(--tr-text-inverse);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -934,7 +973,7 @@ button:disabled {
 .filter-pop {
   position: absolute;
   left: 50%;
-  bottom: 76px;
+  bottom: calc(100% + 10px);
   transform: translateX(-50%);
   z-index: 8;
   width: 380px;
@@ -972,7 +1011,7 @@ button:disabled {
 }
 
 .tr-kicker {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 1.6px;
   text-transform: uppercase;
   color: var(--tr-text-muted);
@@ -1043,8 +1082,8 @@ button:disabled {
   flex: 1;
   height: 44px;
   border-radius: var(--tr-radius-md);
-  background: rgba(14, 165, 233, 0.14);
-  color: #7dd3fc;
+  background: var(--tr-accent-soft);
+  color: var(--tr-accent-text);
   font-weight: 500;
   display: flex;
   align-items: center;
@@ -1057,15 +1096,15 @@ button:disabled {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #7dd3fc;
+  background: var(--tr-accent);
   animation: trPulse 1.6s infinite;
 }
 
 .signal-report__veille-refresh {
   margin-left: auto;
-  border: 1px solid rgba(125, 211, 252, 0.35);
+  border: 1px solid var(--tr-accent-border);
   background: transparent;
-  color: #bae6fd;
+  color: var(--tr-accent-text);
   border-radius: 999px;
   padding: 4px 10px;
   font: inherit;
@@ -1089,16 +1128,16 @@ button:disabled {
 .signal-report__veille-item {
   padding: 10px 12px;
   border-radius: var(--tr-radius-md);
-  background: rgba(14, 165, 233, 0.08);
-  border: 1px solid rgba(125, 211, 252, 0.2);
+  background: var(--tr-accent-soft);
+  border: 1px solid var(--tr-border-strong);
 }
 
 .signal-report__veille-item time {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #7dd3fc;
+  color: var(--tr-accent-text);
   margin-bottom: 6px;
 }
 
@@ -1106,7 +1145,7 @@ button:disabled {
   margin: 0;
   font-size: 13px;
   line-height: 1.55;
-  color: #cbd5e1;
+  color: var(--tr-text-warm);
   white-space: pre-wrap;
 }
 
@@ -1127,7 +1166,7 @@ button:disabled {
 .filter-pop__ticks {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--tr-text-dim);
 }
 
@@ -1172,7 +1211,7 @@ button:disabled {
 }
 
 .tr-num {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--tr-clay-light);
   font-variant-numeric: tabular-nums;
@@ -1376,7 +1415,7 @@ button:disabled {
 }
 
 .signal-report__date-label {
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 1.2px;
   text-transform: uppercase;
   color: var(--tr-text-muted);
@@ -1459,7 +1498,7 @@ button:disabled {
 }
 
 .signal-report__mp-head span {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--tr-text-dim);
 }
 
@@ -1486,7 +1525,7 @@ button:disabled {
   flex: none;
   padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1947,9 +1986,9 @@ button:disabled {
   gap: 10px;
   padding: 12px 18px;
   border-radius: 14px;
-  background: var(--tr-toast);
-  border: 1px solid rgba(125, 211, 252, 0.4);
-  color: #e0f2fe;
+  background: var(--tr-bg-panel);
+  border: 1px solid var(--tr-accent-border);
+  color: var(--tr-text);
   font-size: 13px;
   animation: trDrop 0.25s ease-out;
   pointer-events: none;
@@ -1959,7 +1998,7 @@ button:disabled {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #7dd3fc;
+  background: var(--tr-accent);
   flex: none;
 }
 
@@ -2042,7 +2081,7 @@ button:disabled {
 .assistant__source {
   display: block;
   margin-top: 6px;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--tr-text-dim, #6f6d66);
