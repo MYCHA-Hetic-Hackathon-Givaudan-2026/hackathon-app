@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import { simulateCacheLatency } from '../lib/aiLatency';
 import { drawOrb } from '../lib/globe/drawOrb';
 import { formatTache, pollPrediction } from '../lib/forecast';
 import { postAgentMessage, type AgentAction } from '../lib/suivis';
@@ -36,6 +38,7 @@ export function AssistantPanel({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = usePrefersReducedMotion();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [research, setResearch] = useState('');
@@ -54,6 +57,11 @@ export function AssistantPanel({
     const canvas = canvasRef.current;
     if (!canvas || !open) return;
 
+    if (reduceMotion) {
+      drawOrb(canvas, 0, { size: 88 });
+      return;
+    }
+
     let raf = 0;
     const tick = (now: number) => {
       drawOrb(canvas, now / 1000, { size: 88 });
@@ -61,7 +69,7 @@ export function AssistantPanel({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [open]);
+  }, [open, reduceMotion]);
 
   useEffect(() => {
     if (!focusOnMount || !open) return;
@@ -123,6 +131,7 @@ export function AssistantPanel({
     setBusy(true);
     try {
       const res = await postAgentMessage(text, selectedSignalId);
+      await simulateCacheLatency(res.source);
       setMsgs((prev) => [
         ...prev,
         { role: 'assistant', text: res.reply, source: res.source },
@@ -266,7 +275,12 @@ export function AssistantPanel({
         ) : null}
       </div>
 
-      <div ref={threadRef} className="assistant__thread" aria-live="polite">
+      <div
+        ref={threadRef}
+        className="assistant__thread"
+        aria-live="polite"
+        aria-busy={busy || researchBusy}
+      >
         {msgs.map((m, i) => (
           <div
             key={`${m.role}-${i}`}

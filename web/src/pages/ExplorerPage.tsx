@@ -8,6 +8,7 @@ import { HeatPanel, type HeatMode } from '../components/HeatPanel';
 import { SignalReport } from '../components/SignalReport';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { useTheme } from '../hooks/useTheme';
+import { simulateCacheLatency } from '../lib/aiLatency';
 import { CONTINENTS, continentOf } from '../lib/continents';
 import type { HeatPaint } from '../lib/globe/drawGlobe';
 import { drawOrb } from '../lib/globe/drawOrb';
@@ -392,6 +393,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
         upsertSuivi(suivi);
       }
       const veille = await createVeille(suivi.id);
+      await simulateCacheLatency(veille.source);
       if (veille.persisted === false) {
         setFollowError(veille.texte);
         return;
