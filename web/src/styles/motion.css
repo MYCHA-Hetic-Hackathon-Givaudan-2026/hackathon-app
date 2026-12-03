@@ -1,0 +1,123 @@
+/* Animations d'état (aperçu Forecastro) — durées < 400 ms, sauf l'orbe.
+   Pas de marquee / blink / spin / halo-beam en boucle. */
+
+:root {
+  --tr-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --tr-motion-fast: 280ms;
+  --tr-motion-panel: 320ms;
+}
+
+.tr-rise {
+  animation: tr-apercu-rise var(--tr-motion-panel) var(--tr-ease) both;
+  animation-delay: var(--tr-d, 0ms);
+}
+
+.tr-pop {
+  animation: tr-apercu-pop var(--tr-motion-fast) var(--tr-ease) both;
+  animation-delay: var(--tr-d, 0ms);
+}
+
+.tr-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: tr-apercu-draw var(--tr-motion-panel)
+    cubic-bezier(0.6, 0.1, 0.2, 1) 40ms forwards;
+}
+
+.tr-typing {
+  display: inline-flex;
+  gap: 5px;
+  padding-top: 4px;
+}
+
+.tr-typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tr-text-muted);
+  animation: tr-apercu-bnc 1s ease-in-out infinite;
+}
+
+.tr-typing i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.tr-typing i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes tr-apercu-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes tr-apercu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes tr-apercu-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes tr-apercu-bnc {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: none;
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .tr-rise,
+  .tr-pop,
+  .heat-panel,
+  .signal-report,
+  .assistant,
+  .filter-pop,
+  .landing__content {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .tr-draw {
+    stroke-dashoffset: 0 !important;
+  }
+
+  .tr-sk {
+    background: var(--tr-bg-soft);
+    background-size: auto;
+  }
+
+  .landing__orb {
+    opacity: 0.42;
+    transform: translate(-50%, -50%);
+  }
+}

@@ -1,9 +1,17 @@
-import { geoOrthographic } from 'd3-geo';
+import { geoEquirectangular, geoOrthographic } from 'd3-geo';
 
 export type Rotation = [number, number, number];
 
 export function createGlobeProjection() {
   return geoOrthographic().clipAngle(90).precision(0.6);
+}
+
+/**
+ * Carte plate pleine largeur (équirectangulaire + fitExtent dans drawGlobe).
+ * Même paquet d3-geo — pas de lib carte ajoutée.
+ */
+export function createFlatProjection() {
+  return geoEquirectangular().precision(0.5);
 }
 
 export function clampLatRotation(lat: number): number {

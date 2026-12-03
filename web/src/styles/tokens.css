@@ -14,8 +14,9 @@
 
   --tr-text: #f0efec;
   --tr-text-strong: #f0efec;
-  --tr-text-muted: #97958d;
-  --tr-text-dim: #7b7974;
+  /* AA vérifié sur --tr-bg, --tr-bg-panel et --tr-bg-map (≥ 4,6) */
+  --tr-text-muted: #a8a69d;
+  --tr-text-dim: #9b9990;
   --tr-text-warm: #c3c2b7;
   --tr-text-inverse: #19213b;
 
@@ -47,8 +48,27 @@
   --tr-buzz-border: rgba(217, 119, 87, 0.4);
   --tr-buzz-text: #f7d8cb;
 
+  /* Vert « données réelles » : Resultat Forecastro, distinct du bleu tendance
+     (teinte 145° contre 213°) et de l'argile buzz. Toujours doublé d'un texte. */
+  --tr-real: #6fcf97;
+  --tr-real-soft: rgba(111, 207, 151, 0.14);
+  --tr-real-border: rgba(111, 207, 151, 0.45);
+  --tr-real-text: #6fcf97;
+
+  /* Chaleur carte 2D (opacité = 0,14 + 0,76 × interet/100) */
+  --tr-heat-min: 0.14;
+  --tr-heat-max: 0.9;
+  --tr-map-land: #1b2b4a;
+  --tr-map-muted: #3a4566;
+  --tr-map-muted-rgb: 58, 69, 102;
+  --tr-tendance-rgb: 134, 182, 239;
+  --tr-buzz-rgb: 217, 119, 87;
+
   --tr-border: rgba(225, 224, 217, 0.1);
   --tr-border-strong: rgba(225, 224, 217, 0.16);
+  --tr-hover: rgba(225, 224, 217, 0.07);
+  --tr-active: rgba(225, 224, 217, 0.12);
+  --tr-track: rgba(225, 224, 217, 0.12);
   --tr-focus: var(--tr-accent);
   --tr-toast-bg: #f0efec;
   --tr-toast-fg: #19213b;
@@ -80,8 +100,9 @@
 
   --tr-text: #1a2238;
   --tr-text-strong: #12182a;
-  --tr-text-muted: #6b7280;
-  --tr-text-dim: #8b919c;
+  /* AA vérifié sur --tr-bg, --tr-bg-panel, --tr-bg-soft et --tr-bg-map (≥ 4,6) */
+  --tr-text-muted: #566070;
+  --tr-text-dim: #606878;
   --tr-text-warm: #4b5563;
   --tr-text-inverse: #ffffff;
 
@@ -101,17 +122,34 @@
   --tr-lime-dim: var(--tr-accent-soft);
   --tr-lime-border: var(--tr-accent-border);
 
-  --tr-tendance: #3b82c4;
-  --tr-tendance-soft: rgba(59, 130, 196, 0.12);
-  --tr-tendance-border: rgba(59, 130, 196, 0.35);
+  --tr-tendance: #2b6aa8;
+  --tr-tendance-soft: rgba(43, 106, 168, 0.12);
+  --tr-tendance-border: rgba(43, 106, 168, 0.35);
   --tr-tendance-text: #1e4a7a;
-  --tr-buzz: #c45f3f;
-  --tr-buzz-soft: rgba(196, 95, 63, 0.12);
-  --tr-buzz-border: rgba(196, 95, 63, 0.35);
+  --tr-buzz: #a84e30;
+  --tr-buzz-soft: rgba(168, 78, 48, 0.12);
+  --tr-buzz-border: rgba(168, 78, 48, 0.35);
   --tr-buzz-text: #8a3d28;
+
+  /* AA ≥ 4,8 sur les quatre fonds clairs */
+  --tr-real: #17724a;
+  --tr-real-soft: rgba(23, 114, 74, 0.12);
+  --tr-real-border: rgba(23, 114, 74, 0.35);
+  --tr-real-text: #17724a;
+
+  --tr-heat-min: 0.14;
+  --tr-heat-max: 0.9;
+  --tr-map-land: #d5dcec;
+  --tr-map-muted: #b7c0d4;
+  --tr-map-muted-rgb: 183, 192, 212;
+  --tr-tendance-rgb: 43, 106, 168;
+  --tr-buzz-rgb: 168, 78, 48;
 
   --tr-border: rgba(25, 33, 59, 0.1);
   --tr-border-strong: rgba(25, 33, 59, 0.18);
+  --tr-hover: rgba(25, 33, 59, 0.06);
+  --tr-active: rgba(25, 33, 59, 0.1);
+  --tr-track: rgba(25, 33, 59, 0.12);
   --tr-focus: var(--tr-accent);
   --tr-toast-bg: #1a2238;
   --tr-toast-fg: #f0efec;

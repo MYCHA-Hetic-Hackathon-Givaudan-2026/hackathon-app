@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import { simulateCacheLatency } from '../lib/aiLatency';
 import { drawOrb } from '../lib/globe/drawOrb';
-import { formatTache, pollPrediction } from '../lib/forecast';
 import { postAgentMessage, type AgentAction } from '../lib/suivis';
 
 const SUGGESTIONS = [
@@ -36,12 +37,10 @@ export function AssistantPanel({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = usePrefersReducedMotion();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
-  const [research, setResearch] = useState('');
-  const [researchBusy, setResearchBusy] = useState(false);
-  const [researchStep, setResearchStep] = useState<string | null>(null);
-  const researchAbort = useRef<AbortController | null>(null);
+  const [dismissed, setDismissed] = useState<string[]>([]);
   const [extraSuggestions, setExtraSuggestions] = useState<string[]>([]);
   const [msgs, setMsgs] = useState<ChatMsg[]>([
     {
@@ -50,9 +49,24 @@ export function AssistantPanel({
     },
   ]);
 
+  const chips = [
+    ...SUGGESTIONS,
+    ...extraSuggestions.filter((s) => !SUGGESTIONS.includes(s)),
+  ].filter((s) => !dismissed.includes(s));
+
+  const veilleChip =
+    selectedSignalName && !dismissed.includes(`veille:${selectedSignalName}`)
+      ? `Fais une veille sur ${selectedSignalName}`
+      : null;
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !open) return;
+
+    if (reduceMotion) {
+      drawOrb(canvas, 0, { size: 88 });
+      return;
+    }
 
     let raf = 0;
     const tick = (now: number) => {
@@ -61,14 +75,12 @@ export function AssistantPanel({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [open]);
+  }, [open, reduceMotion]);
 
   useEffect(() => {
     if (!focusOnMount || !open) return;
     inputRef.current?.focus();
   }, [focusOnMount, open]);
-
-  useEffect(() => () => researchAbort.current?.abort(), []);
 
   useEffect(() => {
     const el = threadRef.current;
@@ -78,51 +90,30 @@ export function AssistantPanel({
 
   if (!open) return null;
 
-  async function predict(event: FormEvent) {
-    event.preventDefault();
-    const mot = research.trim();
-    if (!mot || researchBusy) return;
-    setResearch('');
-    setMsgs((prev) => [...prev, { role: 'user', text: mot }]);
-    setResearchBusy(true);
-    setResearchStep('Calcul lancé');
-    const ac = new AbortController();
-    researchAbort.current = ac;
-    try {
-      const tache = await pollPrediction(
-        mot,
-        (etape) => setResearchStep(etape),
-        ac.signal,
-      );
-      setMsgs((prev) => [
-        ...prev,
-        { role: 'assistant', text: formatTache(tache) },
-      ]);
-    } catch (err: unknown) {
-      if (ac.signal.aborted) return;
-      const message =
-        err instanceof Error ? err.message : 'Prédiction indisponible';
-      setMsgs((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          text: `Prédiction Forecastro impossible (${message}).`,
-        },
-      ]);
-    } finally {
-      setResearchBusy(false);
-      setResearchStep(null);
-    }
-  }
-
   async function send(textArg?: string) {
     const text = (textArg ?? draft).trim();
     if (!text || busy) return;
     setDraft('');
+    if (textArg) {
+      setDismissed((prev) =>
+        prev.includes(textArg) ? prev : [...prev, textArg],
+      );
+    }
+    if (
+      selectedSignalName &&
+      text === `Fais une veille sur ${selectedSignalName}`
+    ) {
+      setDismissed((prev) =>
+        prev.includes(`veille:${selectedSignalName}`)
+          ? prev
+          : [...prev, `veille:${selectedSignalName}`],
+      );
+    }
     setMsgs((prev) => [...prev, { role: 'user', text }]);
     setBusy(true);
     try {
       const res = await postAgentMessage(text, selectedSignalId);
+      await simulateCacheLatency(res.source);
       setMsgs((prev) => [
         ...prev,
         { role: 'assistant', text: res.reply, source: res.source },
@@ -185,88 +176,19 @@ export function AssistantPanel({
             aria-hidden="true"
           />
           <div className="assistant__hello">
-            <strong>Je suis ASTRA.</strong>
+            <strong>Je suis ASTRA</strong>
+            <br />
             <span>Que puis-je faire pour toi ?</span>
           </div>
         </div>
       </div>
 
-      {focusOnMount ? (
-        <form
-          className="assistant__composer assistant__search"
-          onSubmit={predict}
-        >
-          <label className="visually-hidden" htmlFor="forecast-search">
-            Nouvelle recherche Forecastro
-          </label>
-          <input
-            id="forecast-search"
-            className="assistant__input"
-            name="mot_cle"
-            placeholder="Nouvelle recherche : un aliment ou une boisson"
-            autoComplete="off"
-            value={research}
-            disabled={researchBusy}
-            onChange={(e) => setResearch(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="assistant__send"
-            aria-label="Lancer la prédiction"
-            disabled={researchBusy || !research.trim()}
-          >
-            OK
-          </button>
-        </form>
-      ) : null}
-
-      <div className="assistant__chips">
-        {[
-          ...SUGGESTIONS,
-          ...extraSuggestions.filter((s) => !SUGGESTIONS.includes(s)),
-        ].map((label) => (
-          <button
-            key={label}
-            type="button"
-            className="assistant__chip"
-            disabled={busy}
-            onClick={() => void send(label)}
-          >
-            {label}
-            <span className="assistant__chip-arrow" aria-hidden="true">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="M9 6l6 6-6 6" />
-              </svg>
-            </span>
-          </button>
-        ))}
-        {selectedSignalName ? (
-          <button
-            type="button"
-            className="assistant__chip"
-            disabled={busy}
-            onClick={() =>
-              void send(`Fais une veille sur ${selectedSignalName}`)
-            }
-          >
-            Fais une veille sur {selectedSignalName}
-            <span className="assistant__chip-arrow" aria-hidden="true">
-              →
-            </span>
-          </button>
-        ) : null}
-      </div>
-
-      <div ref={threadRef} className="assistant__thread" aria-live="polite">
+      <div
+        ref={threadRef}
+        className="assistant__thread"
+        aria-live="polite"
+        aria-busy={busy}
+      >
         {msgs.map((m, i) => (
           <div
             key={`${m.role}-${i}`}
@@ -285,16 +207,45 @@ export function AssistantPanel({
           </div>
         ))}
         {busy ? (
-          <div className="assistant__bubble assistant__bubble--busy">
+          <div
+            className="assistant__bubble assistant__bubble--busy tr-pop"
+            aria-busy="true"
+          >
             Analyse en cours…
-          </div>
-        ) : null}
-        {researchBusy ? (
-          <div className="assistant__bubble assistant__bubble--busy">
-            {researchStep ?? 'Calcul en cours'}
+            <span className="tr-typing" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
           </div>
         ) : null}
       </div>
+
+      {chips.length > 0 || veilleChip ? (
+        <div className="assistant__chips" aria-label="Suggestions">
+          {chips.map((label) => (
+            <button
+              key={label}
+              type="button"
+              className="assistant__chip"
+              disabled={busy}
+              onClick={() => void send(label)}
+            >
+              {label}
+            </button>
+          ))}
+          {veilleChip ? (
+            <button
+              type="button"
+              className="assistant__chip"
+              disabled={busy}
+              onClick={() => void send(veilleChip)}
+            >
+              {veilleChip}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <form
         className="assistant__composer"
