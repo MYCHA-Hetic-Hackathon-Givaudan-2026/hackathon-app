@@ -1,5 +1,7 @@
 import type { SujetResume } from '../lib/resultat';
 import type { Signal } from '../lib/signaux';
+import { resolveSpark } from '../lib/spark';
+import { VolumeSpark } from './VolumeSpark';
 
 export type GalleryItem =
   | {
@@ -21,6 +23,7 @@ export type GalleryItem =
       pays: string;
       real: false;
       confiance_pct: number;
+      decollage: string;
     };
 
 export function buildGalleryItems(
@@ -48,6 +51,7 @@ export function buildGalleryItems(
       pays: s.pays,
       real: false,
       confiance_pct: s.confiance_pct,
+      decollage: s.decollage,
     }));
   return [...fromSujets, ...fromSignals];
 }
@@ -76,6 +80,12 @@ export function ProductGallery({
       <ul className="product-gallery__list">
         {items.map((item) => {
           const selected = selectedKey === item.key;
+          const spark = resolveSpark({
+            sujet: item.sujet,
+            real: item.real,
+            label: item.label,
+            decollage: item.kind === 'signal' ? item.decollage : null,
+          });
           return (
             <li key={item.key}>
               <button
@@ -107,6 +117,11 @@ export function ProductGallery({
                   {item.categorie}
                   {item.pays ? ` · ${item.pays}` : ''}
                 </span>
+                <VolumeSpark
+                  serie={spark.serie}
+                  t0={spark.t0}
+                  variant={item.label}
+                />
               </button>
             </li>
           );

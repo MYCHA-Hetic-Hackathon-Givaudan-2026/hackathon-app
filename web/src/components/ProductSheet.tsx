@@ -10,7 +10,7 @@ import {
   type ResultatSource,
   type TopVideo,
 } from '../lib/resultat';
-import type { Signal } from '../lib/signaux';
+import { formatYm, type Signal } from '../lib/signaux';
 import { gaugePercent, nettete, predictionPhrase } from '../lib/verdict';
 
 type ProductSheetProps = {
@@ -34,7 +34,10 @@ function Accordion({
 }) {
   return (
     <details className="product-sheet__acc" open={defaultOpen || undefined}>
-      <summary className="product-sheet__acc-sum">{title}</summary>
+      <summary className="product-sheet__acc-sum">
+        <span className="product-sheet__acc-mark" aria-hidden="true" />
+        {title}
+      </summary>
       <div className="product-sheet__acc-body">{children}</div>
     </details>
   );
@@ -212,33 +215,57 @@ export function ProductSheet({
               n’est pas un pourcentage)
             </p>
           </div>
+        ) : signal ? (
+          <div
+            className={
+              label === 'buzz'
+                ? 'product-sheet__seed-score product-sheet__seed-score--buzz'
+                : 'product-sheet__seed-score product-sheet__seed-score--tendance'
+            }
+          >
+            <strong>{signal.confiance_pct} %</strong>
+            <span>{label === 'buzz' ? 'Buzz' : 'Tendance'}</span>
+            <p className="product-sheet__gauge-cap">
+              Confiance seed (globe) — pas un score Forecastro
+            </p>
+          </div>
         ) : null}
 
         <div className="product-sheet__dates">
           <div>
             <span className="tr-kicker">Décollage</span>
-            <strong>{pred?.t0 ?? signal?.decollage ?? '—'}</strong>
+            <strong>
+              {pred?.t0
+                ? pred.t0
+                : signal?.decollage
+                  ? formatYm(signal.decollage)
+                  : '—'}
+            </strong>
           </div>
           <div>
-            <span className="tr-kicker">Jugé le</span>
-            <strong>{resultat?.detecte_le ?? '—'}</strong>
+            <span className="tr-kicker">
+              {resultat ? 'Jugé le' : 'Prédit en'}
+            </span>
+            <strong>
+              {resultat?.detecte_le ??
+                (signal?.predit_en ? formatYm(signal.predit_en) : '—')}
+            </strong>
           </div>
           <div>
-            <span className="tr-kicker">Dernière veille</span>
-            <strong>{resultat?.veille?.dernier_releve ?? '—'}</strong>
+            <span className="tr-kicker">
+              {resultat ? 'Dernière veille' : 'Vérifiable en'}
+            </span>
+            <strong>
+              {resultat?.veille?.dernier_releve ??
+                (signal?.verifiable_en ? formatYm(signal.verifiable_en) : '—')}
+            </strong>
           </div>
-          {signal ? (
-            <div>
-              <span className="tr-kicker">Confiance seed</span>
-              <strong>{signal.confiance_pct} %</strong>
-            </div>
-          ) : null}
         </div>
 
         {!resultat && !loading ? (
           <p className="product-sheet__note" role="status">
-            Pas de Resultat Forecastro pour ce produit : fiche seed uniquement
-            (pas de chaleur ni de KPI veille).
+            Produit seed (globe) : pas de Resultat Forecastro ni de chaleur
+            pays. Contenu ci-dessous issu du seed.
           </p>
         ) : null}
 
@@ -462,10 +489,46 @@ export function ProductSheet({
         ) : null}
 
         {signal ? (
-          <Accordion title="Notes seed (globe)">
-            <p>{signal.veille_resume}</p>
-            <p className="kpi-card__note">{signal.ce_qui_plait}</p>
-          </Accordion>
+          <>
+            <Accordion title="Ce qui plaît" defaultOpen={!resultat}>
+              <p className="product-sheet__phrase">{signal.ce_qui_plait}</p>
+            </Accordion>
+            <Accordion title="Ce qui se dit" defaultOpen={!resultat}>
+              <p className="product-sheet__phrase">{signal.veille_resume}</p>
+            </Accordion>
+            {signal.matieres.length > 0 ? (
+              <Accordion title="Matières & notes" defaultOpen={!resultat}>
+                <ul className="product-sheet__matieres">
+                  {signal.matieres.map((m) => (
+                    <li key={m}>{m}</li>
+                  ))}
+                </ul>
+              </Accordion>
+            ) : null}
+            <Accordion title="Repères seed">
+              <ul className="product-sheet__sources">
+                <li>
+                  Pays : {signal.pays} ({signal.cc})
+                </li>
+                <li>
+                  Domaine : {signal.domaine} · {signal.famille}
+                </li>
+                <li>Confiance : {signal.confiance_pct} %</li>
+                {signal.croissance_pct != null ? (
+                  <li>
+                    Croissance :{' '}
+                    {signal.croissance_pct.toLocaleString('fr-FR', {
+                      maximumFractionDigits: 1,
+                    })}{' '}
+                    %
+                  </li>
+                ) : null}
+                {signal.statut_data ? (
+                  <li>Statut data : {signal.statut_data}</li>
+                ) : null}
+              </ul>
+            </Accordion>
+          </>
         ) : null}
       </div>
 
