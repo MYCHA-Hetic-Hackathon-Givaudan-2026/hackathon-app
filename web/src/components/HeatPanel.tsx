@@ -6,6 +6,20 @@ import type {
 
 export type HeatMode = 'heat' | 'origin' | 'missing' | 'error';
 
+/** Courbe d'intérêt (aperçu) : pathLength=1 pour `.tr-draw`. */
+function sparkPath(values: number[]): string {
+  const w = 120;
+  const h = 36;
+  const max = Math.max(...values, 1);
+  return values
+    .map((v, i) => {
+      const x = (i / Math.max(values.length - 1, 1)) * w;
+      const y = h - (v / max) * (h - 4) - 2;
+      return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
 export type HeatPanelProps = {
   mode: HeatMode;
   sujet: string | null;
@@ -37,10 +51,18 @@ export function HeatPanel({
   selectedSujet,
   onSelectSujet,
 }: HeatPanelProps) {
+  const spark =
+    mode === 'heat' && regions.length > 1
+      ? sparkPath(regions.map((r) => r.interet))
+      : null;
+
   return (
-    <aside className="heat-panel" aria-label="Chaleur et sujets Forecastro">
+    <aside
+      className="heat-panel tr-rise"
+      aria-label="Chaleur et sujets Forecastro"
+    >
       {sujets.length > 0 ? (
-        <div className="heat-panel__sujets">
+        <div className="heat-panel__sujets tr-pop">
           <span className="tr-kicker" id="heat-sujets-label">
             Sujets Forecastro (démo)
           </span>
@@ -114,6 +136,26 @@ export function HeatPanel({
                 100 = le pays où le sujet pèse le plus ; ce n’est pas un nombre
                 de recherches ni une confiance.
               </p>
+              {spark ? (
+                <svg
+                  className="heat-panel__spark"
+                  viewBox="0 0 120 36"
+                  width="120"
+                  height="36"
+                  aria-hidden="true"
+                >
+                  <path
+                    className="tr-draw"
+                    pathLength={1}
+                    d={spark}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              ) : null}
               <ul
                 className="heat-panel__countries"
                 aria-label="Intérêt par pays"

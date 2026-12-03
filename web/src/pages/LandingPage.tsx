@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { useTheme } from '../hooks/useTheme';
 import { drawOrb } from '../lib/globe/drawOrb';
 import { navigate } from '../lib/navigate';
@@ -6,10 +7,16 @@ import { navigate } from '../lib/navigate';
 export function LandingPage() {
   const orbRef = useRef<HTMLCanvasElement>(null);
   const { theme, toggleTheme } = useTheme();
+  const reduceMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     const canvas = orbRef.current;
     if (!canvas) return;
+
+    if (reduceMotion) {
+      drawOrb(canvas, 0, { size: 220 });
+      return;
+    }
 
     let raf = 0;
     const tick = (now: number) => {
@@ -18,7 +25,7 @@ export function LandingPage() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [reduceMotion]);
 
   return (
     <main className="landing">

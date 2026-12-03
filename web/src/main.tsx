@@ -5,6 +5,7 @@ import { initTheme } from './lib/theme';
 import './styles/tokens.css';
 import './styles/explorer.css';
 import './styles/landing.css';
+import './styles/motion.css';
 
 initTheme();
 

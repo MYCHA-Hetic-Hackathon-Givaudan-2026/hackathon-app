@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { feature, mesh } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import {
   drawGlobe,
   type CountryCollection,
@@ -94,6 +95,7 @@ export function GlobeCanvas({
   highlightCountryId = null,
   signalById,
 }: GlobeCanvasProps) {
+  const reduceMotion = usePrefersReducedMotion();
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const markersRef = useRef(markers);
@@ -105,6 +107,7 @@ export function GlobeCanvas({
   const flatRef = useRef(flat);
   const heatRef = useRef(heat);
   const highlightRef = useRef(highlightCountryId);
+  const reduceRef = useRef(reduceMotion);
 
   markersRef.current = markers;
   selectedRef.current = selectedId;
@@ -115,6 +118,7 @@ export function GlobeCanvas({
   flatRef.current = flat;
   heatRef.current = heat;
   highlightRef.current = highlightCountryId;
+  reduceRef.current = reduceMotion;
 
   const focusIdRef = useRef<number | null>(null);
   const apiRef = useRef<{
@@ -337,12 +341,19 @@ export function GlobeCanvas({
 
       const wantFlat = flatRef.current;
       if (wantFlat !== flatDrawn && !flatAnim) {
-        flatAnim = {
-          from: 1,
-          to: 0,
-          start: now,
-          target: wantFlat,
-        };
+        if (reduceRef.current) {
+          flatDrawn = wantFlat;
+          fade = 1;
+          rot = flatDrawn ? [0, 0, 0] : [-15, -25, 0];
+          zoom = 1;
+        } else {
+          flatAnim = {
+            from: 1,
+            to: 0,
+            start: now,
+            target: wantFlat,
+          };
+        }
       }
       if (flatAnim) {
         const k = Math.min(1, (now - flatAnim.start) / (FLAT_MS / 2));
@@ -383,6 +394,7 @@ export function GlobeCanvas({
       } else if (
         !drag &&
         !flatDrawn &&
+        !reduceRef.current &&
         sel == null &&
         now - lastInteract > IDLE_SPIN_AFTER_MS
       ) {
