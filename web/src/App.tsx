@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { getLocationSnapshot } from './lib/navigate';
-import { DemoBanner } from './components/DemoBanner';
 import { ExplorerPage } from './pages/ExplorerPage';
 import { LandingPage } from './pages/LandingPage';
 
@@ -22,10 +21,5 @@ export function App() {
       <LandingPage />
     );
 
-  return (
-    <>
-      <DemoBanner />
-      {page}
-    </>
-  );
+  return page;
 }
