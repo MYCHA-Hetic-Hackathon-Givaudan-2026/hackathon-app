@@ -108,6 +108,7 @@ export function GlobeCanvas({
   const heatRef = useRef(heat);
   const highlightRef = useRef(highlightCountryId);
   const reduceRef = useRef(reduceMotion);
+  const viewRef = useRef(view);
 
   markersRef.current = markers;
   selectedRef.current = selectedId;
@@ -119,6 +120,7 @@ export function GlobeCanvas({
   heatRef.current = heat;
   highlightRef.current = highlightCountryId;
   reduceRef.current = reduceMotion;
+  viewRef.current = view;
 
   const focusIdRef = useRef<number | null>(null);
   const apiRef = useRef<{
@@ -344,8 +346,13 @@ export function GlobeCanvas({
         if (reduceRef.current) {
           flatDrawn = wantFlat;
           fade = 1;
-          rot = flatDrawn ? [0, 0, 0] : [-15, -25, 0];
-          zoom = 1;
+          const v = viewRef.current;
+          if (flatDrawn && v) {
+            flyTo(v.lon, v.lat, v.zoom, 0);
+          } else {
+            rot = flatDrawn ? [0, 0, 0] : [-15, -25, 0];
+            zoom = 1;
+          }
         } else {
           flatAnim = {
             from: 1,
@@ -361,12 +368,22 @@ export function GlobeCanvas({
         if (k >= 1) {
           if (flatAnim.to === 0) {
             flatDrawn = flatAnim.target;
-            rot = flatDrawn ? [0, 0, 0] : [-15, -25, 0];
-            zoom = 1;
+            const v = viewRef.current;
+            if (flatDrawn && v) {
+              rot = focusRotation(v.lon, v.lat);
+              zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, v.zoom));
+            } else {
+              rot = flatDrawn ? [0, 0, 0] : [-15, -25, 0];
+              zoom = 1;
+            }
             flatAnim = { from: 0, to: 1, start: now, target: flatDrawn };
           } else {
             fade = 1;
             flatAnim = null;
+            const v = viewRef.current;
+            if (flatDrawn && v) {
+              flyTo(v.lon, v.lat, v.zoom, FOCUS_MS);
+            }
           }
         }
       }

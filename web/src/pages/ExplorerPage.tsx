@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AssistantPanel } from '../components/AssistantPanel';
 import { FiltersBar, type RegionFilter } from '../components/FiltersBar';
 import { FollowMenu } from '../components/FollowMenu';
 import { GlobeCanvas, type GlobeView } from '../components/GlobeCanvas';
 import { Header } from '../components/Header';
-import { HeatPanel, type HeatMode } from '../components/HeatPanel';
-import { SignalReport } from '../components/SignalReport';
-import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import {
+  buildGalleryItems,
+  ProductGallery,
+  type GalleryItem,
+} from '../components/ProductGallery';
+import { ProductSheet } from '../components/ProductSheet';
 import { useTheme } from '../hooks/useTheme';
-import { simulateCacheLatency } from '../lib/aiLatency';
 import { CONTINENTS, continentOf } from '../lib/continents';
 import type { HeatPaint } from '../lib/globe/drawGlobe';
-import { drawOrb } from '../lib/globe/drawOrb';
+import { heatFocusOf } from '../lib/globe/heatFocus';
 import iso3166 from '../lib/iso3166.json';
 import {
   fetchResultat,
@@ -23,21 +25,9 @@ import {
   type SujetResume,
 } from '../lib/resultat';
 import { fetchSignaux, type Fenetre, type Signal } from '../lib/signaux';
-import {
-  createSuivi,
-  createVeille,
-  deleteSuivi,
-  fetchSuivis,
-  fetchVeilles,
-  type AgentAction,
-  type Suivi,
-  type Veille,
-} from '../lib/suivis';
+import { fetchSuivis, type AgentAction, type Suivi } from '../lib/suivis';
 
 const ISO_TO_ID = iso3166 as Record<string, string>;
-
-/** Décale le globe quand le panneau rapport est ouvert. */
-const GLOBE_SHIFT_X = -120;
 
 /** Vue d'ensemble quand on quitte un filtre de région. */
 const WORLD_VIEW = { lon: 10, lat: 20, zoom: 1 } as const;
@@ -48,11 +38,8 @@ type ExplorerPageProps = {
 
 export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   const { theme, toggleTheme } = useTheme();
-  const reduceMotion = usePrefersReducedMotion();
   const [signaux, setSignaux] = useState<Signal[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [showDurable, setShowDurable] = useState(true);
   const [showBuzz, setShowBuzz] = useState(true);
   const [minConfiance, setMinConfiance] = useState(50);
@@ -63,13 +50,11 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [suivis, setSuivis] = useState<Suivi[]>([]);
   const [followMenuOpen, setFollowMenuOpen] = useState(false);
-  const [followBusyId, setFollowBusyId] = useState<number | null>(null);
   const [followError, setFollowError] = useState<string | null>(null);
-  const [veilleBusyId, setVeilleBusyId] = useState<number | null>(null);
-  const [veillesBySuivi, setVeillesBySuivi] = useState<
-    Record<number, Veille[]>
-  >({});
-  const [chatOpen, setChatOpen] = useState(true);
+  /** ASTRA masqué par défaut ; ouvert si on arrive via « Nouvelle recherche ». */
+  const [chatOpen, setChatOpen] = useState(focusAssistant);
+  /** Carte 2D par défaut ; true = globe 3D. */
+  const [globe3d, setGlobe3d] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sujets, setSujets] = useState<SujetResume[]>([]);
   const [sujetsSource, setSujetsSource] = useState<ResultatSource | null>(null);
@@ -80,8 +65,8 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   );
   const [resultatError, setResultatError] = useState<string | null>(null);
   const [resultatMissing, setResultatMissing] = useState(false);
+  const [resultatLoading, setResultatLoading] = useState(false);
   const [selectedIso, setSelectedIso] = useState<string | null>(null);
-  const orbRef = useRef<HTMLCanvasElement>(null);
 
   function pickRegion(next: RegionFilter) {
     setRegion(next);
@@ -97,11 +82,6 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   }
 
   useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 200);
-    return () => window.clearTimeout(t);
-  }, [query]);
-
-  useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 3200);
     return () => window.clearTimeout(t);
@@ -113,7 +93,6 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
     fetchSignaux(
       {
         min_confiance: minConfiance,
-        q: debouncedQuery || undefined,
         fenetre,
       },
       ac.signal,
@@ -131,7 +110,7 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
         );
       });
     return () => ac.abort();
-  }, [minConfiance, debouncedQuery, fenetre]);
+  }, [minConfiance, fenetre]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -162,23 +141,6 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
       });
     return () => ac.abort();
   }, []);
-
-  useEffect(() => {
-    if (chatOpen) return;
-    const canvas = orbRef.current;
-    if (!canvas) return;
-    if (reduceMotion) {
-      drawOrb(canvas, 0, { size: 92 });
-      return;
-    }
-    let raf = 0;
-    const tick = (now: number) => {
-      drawOrb(canvas, now / 1000, { size: 92 });
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [chatOpen, reduceMotion]);
 
   const byDomaine = signaux.filter((s) => {
     if (domaine === 'gout') return s.domaine !== 'Parfum';
@@ -232,14 +194,9 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
       : (visible.find((s) => s.id === selectedId) ??
         suivis.find((s) => s.signal_id === selectedId)?.signal ??
         null);
-  const reportOpen = selected != null;
-  const selectedSuivi =
-    selectedId == null
-      ? undefined
-      : suivis.find((s) => s.signal_id === selectedId);
-
   const motCle = selectedSujet ?? selected?.nom ?? null;
-  const flat = motCle != null;
+  const sheetOpen = motCle != null;
+  const flat = !globe3d;
 
   useEffect(() => {
     if (!motCle) {
@@ -247,12 +204,16 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
       setResultatSource(null);
       setResultatError(null);
       setResultatMissing(false);
+      setResultatLoading(false);
       setSelectedIso(null);
       return;
     }
     const ac = new AbortController();
     setResultatError(null);
     setResultatMissing(false);
+    setResultatLoading(true);
+    setResultat(null);
+    setResultatSource(null);
     fetchResultat(motCle, ac.signal)
       .then((row) => {
         if (!row) {
@@ -273,9 +234,31 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             ? err.message
             : 'Impossible de charger le résultat',
         );
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setResultatLoading(false);
       });
     return () => ac.abort();
   }, [motCle]);
+
+  /** 2D si heatmap Resultat, 3D sinon (après résolution du fetch). */
+  useEffect(() => {
+    if (!motCle || resultatLoading) return;
+    const hasHeatmap = regionsOf(resultat).length > 0;
+    setGlobe3d(!hasHeatmap);
+  }, [motCle, resultat, resultatLoading]);
+
+  /** Recentre la carte 2D sur les pays chauds de la heatmap. */
+  useEffect(() => {
+    if (!motCle || resultatLoading || globe3d) return;
+    const regs = regionsOf(resultat);
+    const focus = heatFocusOf(regs);
+    if (!focus) return;
+    setGlobeView((prev) => ({
+      ...focus,
+      key: (prev?.key ?? 0) + 1,
+    }));
+  }, [motCle, resultat, resultatLoading, globe3d]);
 
   const regions: RegionInteret[] = regionsOf(resultat);
   const verdictLabel =
@@ -289,18 +272,8 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             ? 'tendance'
             : null;
 
-  const heatMode: HeatMode = !motCle
-    ? 'missing'
-    : resultatError
-      ? 'error'
-      : regions.length > 0
-        ? 'heat'
-        : resultatMissing || !resultat
-          ? 'origin'
-          : 'missing';
-
   let heat: HeatPaint | null = null;
-  if (flat) {
+  if (flat && (regions.length > 0 || (selected?.cc && resultatMissing))) {
     const css = getComputedStyle(document.documentElement);
     const rgb =
       (verdictLabel === 'buzz'
@@ -326,96 +299,41 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
       maxOpacity,
       mutedRgb,
       originId:
-        heatMode === 'origin' && selected?.cc
+        regions.length === 0 && selected?.cc
           ? (ISO_TO_ID[selected.cc] ?? null)
           : null,
     };
   }
-  // theme force le recalcul des RGB canvas (tokens clair/sombre)
   void theme;
+  void sujetsSource;
+  void resultatError;
 
   const highlightCountryId = selectedIso
     ? (ISO_TO_ID[selectedIso] ?? null)
     : null;
 
-  useEffect(() => {
-    if (!selectedSuivi) return;
-    if (!selectedSuivi.has_veille) return;
-    if (veillesBySuivi[selectedSuivi.id]) return;
-    const ac = new AbortController();
-    fetchVeilles(selectedSuivi.id, ac.signal)
-      .then((rows) => {
-        setVeillesBySuivi((prev) => ({ ...prev, [selectedSuivi.id]: rows }));
-      })
-      .catch(() => {
-        /* historique optionnel à l'affichage */
-      });
-    return () => ac.abort();
-  }, [selectedSuivi, veillesBySuivi]);
+  const galleryItems = buildGalleryItems(sujets, visible);
+  const selectedGalleryKey = selectedSujet
+    ? `r:${selectedSujet}`
+    : selectedId != null
+      ? `s:${selectedId}`
+      : null;
 
-  function upsertSuivi(row: Suivi) {
-    setSuivis((prev) => [row, ...prev.filter((s) => s.id !== row.id)]);
+  function pickGalleryItem(item: GalleryItem) {
+    setSelectedIso(null);
+    if (item.kind === 'resultat') {
+      setSelectedId(null);
+      setSelectedSujet(item.sujet);
+      return;
+    }
+    setSelectedSujet(null);
+    setSelectedId(item.id);
   }
 
-  async function toggleFollow(signalId: number) {
-    const existing = suivis.find((s) => s.signal_id === signalId);
-    setFollowBusyId(signalId);
-    setFollowError(null);
-    try {
-      if (existing) {
-        await deleteSuivi(existing.id);
-        setSuivis((prev) => prev.filter((s) => s.id !== existing.id));
-        setVeillesBySuivi((prev) => {
-          const next = { ...prev };
-          delete next[existing.id];
-          return next;
-        });
-      } else {
-        const created = await createSuivi(signalId);
-        upsertSuivi(created);
-      }
-    } catch (err: unknown) {
-      setFollowError(
-        err instanceof Error ? err.message : 'Action suivi impossible',
-      );
-    } finally {
-      setFollowBusyId(null);
-    }
-  }
-
-  async function activateVeille(signalId: number) {
-    setVeilleBusyId(signalId);
-    setFollowError(null);
-    try {
-      let suivi = suivis.find((s) => s.signal_id === signalId);
-      if (!suivi) {
-        suivi = await createSuivi(signalId);
-        upsertSuivi(suivi);
-      }
-      const veille = await createVeille(suivi.id);
-      await simulateCacheLatency(veille.source);
-      if (veille.persisted === false) {
-        setFollowError(veille.texte);
-        return;
-      }
-      upsertSuivi({ ...suivi, has_veille: true });
-      setVeillesBySuivi((prev) => ({
-        ...prev,
-        [suivi.id]: [veille, ...(prev[suivi.id] ?? [])],
-      }));
-      const nom =
-        suivi.signal.nom ??
-        signaux.find((s) => s.id === signalId)?.nom ??
-        'signal';
-      setToast(`Veille activée · ${nom}`);
-      setSelectedId(signalId);
-    } catch (err: unknown) {
-      setFollowError(
-        err instanceof Error ? err.message : 'Veille IA impossible',
-      );
-    } finally {
-      setVeilleBusyId(null);
-    }
+  function closeSheet() {
+    setSelectedId(null);
+    setSelectedSujet(null);
+    setSelectedIso(null);
   }
 
   function handleAgentAction(action: AgentAction) {
@@ -444,15 +362,6 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
           .catch(() => undefined);
         return prev;
       });
-      if (action.veille) {
-        setVeillesBySuivi((prev) => ({
-          ...prev,
-          [action.suivi_id!]: [
-            action.veille!,
-            ...(prev[action.suivi_id!] ?? []),
-          ],
-        }));
-      }
       const nom =
         signaux.find((s) => s.id === signalId)?.nom ??
         suivis.find((s) => s.signal_id === signalId)?.signal.nom;
@@ -470,54 +379,82 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
       <Header
         followCount={suivis.length}
         onOpenFollows={() => setFollowMenuOpen(true)}
-        query={query}
-        onQueryChange={setQuery}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
       <FollowMenu
         open={followMenuOpen}
         suivis={suivis}
+        signaux={signaux}
         onClose={() => setFollowMenuOpen(false)}
+        onToast={showToast}
         onPick={(id) => {
           if (!showDurable || !showBuzz) {
+            const fromList = signaux.find((s) => s.id === id);
             const fromSuivi = suivis.find((s) => s.signal_id === id)?.signal;
-            if (fromSuivi?.profil === 'durable') setShowDurable(true);
-            if (fromSuivi?.profil === 'buzz') setShowBuzz(true);
+            const signal = fromList ?? fromSuivi;
+            if (signal?.profil === 'durable') setShowDurable(true);
+            if (signal?.profil === 'buzz') setShowBuzz(true);
           }
+          setSelectedSujet(null);
           setSelectedId(id);
         }}
       />
       <div
         className={
-          chatOpen ? 'explorer__body' : 'explorer__body explorer__body--wide'
+          sheetOpen
+            ? 'explorer__body explorer__body--sheet'
+            : 'explorer__body explorer__body--wide'
         }
       >
-        <AssistantPanel
-          focusOnMount={focusAssistant}
-          open={chatOpen}
-          onClose={() => setChatOpen(false)}
-          selectedSignalId={selectedId}
-          selectedSignalName={selected?.nom ?? null}
-          onAction={handleAgentAction}
-        />
+        {sheetOpen && motCle ? (
+          <ProductSheet
+            key={motCle}
+            titre={motCle}
+            signal={selected}
+            resultat={resultat}
+            source={resultatSource}
+            loading={resultatLoading}
+            onClose={closeSheet}
+            onBrief={() => {
+              setChatOpen(true);
+              showToast(`Demandez à ASTRA un brief sur « ${motCle} »`);
+            }}
+          />
+        ) : null}
+
         <section className="map-zone" aria-label="Carte des signaux">
-          <div
-            className={
-              reportOpen
-                ? 'map-zone__stage map-zone__stage--report'
-                : 'map-zone__stage'
-            }
-          >
+          <div className="map-zone__stage">
+            <div
+              className="map-zone__mode"
+              role="group"
+              aria-label="Mode carte"
+            >
+              <button
+                type="button"
+                className="tr-pill"
+                aria-pressed={!globe3d}
+                onClick={() => setGlobe3d(false)}
+              >
+                Carte 2D
+              </button>
+              <button
+                type="button"
+                className="tr-pill"
+                aria-pressed={globe3d}
+                onClick={() => setGlobe3d(true)}
+              >
+                Globe 3D
+              </button>
+            </div>
+
             <GlobeCanvas
               markers={markers}
               selectedId={selectedId}
-              query={query}
               onSelect={(id) => {
                 setSelectedSujet(null);
                 setSelectedId(id);
               }}
-              shiftX={reportOpen ? GLOBE_SHIFT_X : 0}
               view={globeView}
               flat={flat}
               heat={heat}
@@ -559,47 +496,6 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
                 {followError}
               </p>
             ) : null}
-
-            {!chatOpen ? (
-              <button
-                type="button"
-                className="map-zone__astra"
-                onClick={() => setChatOpen(true)}
-                aria-label="Afficher ASTRA"
-              >
-                <canvas
-                  ref={orbRef}
-                  width={92}
-                  height={92}
-                  aria-hidden="true"
-                />
-                <span>ASTRA</span>
-              </button>
-            ) : null}
-
-            {selected ? (
-              <SignalReport
-                key={selected.id}
-                signal={selected}
-                followed={selectedSuivi != null}
-                hasVeille={selectedSuivi?.has_veille === true}
-                followBusy={followBusyId === selected.id}
-                veilleBusy={veilleBusyId === selected.id}
-                veilles={
-                  selectedSuivi ? (veillesBySuivi[selectedSuivi.id] ?? []) : []
-                }
-                onToggleFollow={() => void toggleFollow(selected.id)}
-                onActivateVeille={() => void activateVeille(selected.id)}
-                onClose={() => setSelectedId(null)}
-                onToast={showToast}
-                onAskVeille={(nom) => {
-                  setChatOpen(true);
-                  showToast(
-                    `Demandez à ASTRA : « Fais une veille sur ${nom} »`,
-                  );
-                }}
-              />
-            ) : null}
           </div>
 
           <FiltersBar
@@ -626,38 +522,101 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             regionCounts={regionCounts}
           />
 
-          <HeatPanel
-            mode={heatMode}
-            sujet={motCle}
-            verdict={verdictLabel}
-            source={resultatSource}
-            regions={regions}
-            originLabel={selected ? `${selected.pays} (${selected.cc})` : null}
-            message={resultatError}
-            selectedIso={selectedIso}
-            onSelectIso={setSelectedIso}
-            sujets={sujets}
-            sujetsSource={sujetsSource}
-            selectedSujet={selectedSujet}
-            onSelectSujet={(sujet) => {
-              setSelectedId(null);
-              setSelectedSujet(sujet);
-              setSelectedIso(null);
-            }}
+          <ProductGallery
+            items={galleryItems}
+            selectedKey={selectedGalleryKey}
+            onSelect={pickGalleryItem}
           />
 
           <div className="map-zone__footer">
             <span>
-              <strong>{visible.length}</strong> signaux affichés
+              <strong>{galleryItems.length}</strong> produits ·{' '}
+              <strong>{visible.length}</strong> sur le globe
             </span>
             <span>
               {flat
-                ? 'Carte 2D · liste des pays au clavier à droite'
-                : 'Glisser pour tourner · cliquer un groupe pour zoomer · molette'}
+                ? 'Carte 2D · chaleur si Resultat avec régions'
+                : 'Globe 3D · sans heatmap sur la sélection'}
             </span>
           </div>
         </section>
       </div>
+
+      {chatOpen ? (
+        <div className="astra-popup">
+          <button
+            type="button"
+            className="astra-popup__backdrop"
+            aria-label="Fermer ASTRA"
+            onClick={() => setChatOpen(false)}
+          />
+          <div className="astra-popup__panel">
+            <AssistantPanel
+              focusOnMount={focusAssistant || chatOpen}
+              open
+              onClose={() => setChatOpen(false)}
+              selectedSignalId={selectedId}
+              selectedSignalName={selected?.nom ?? motCle}
+              onAction={handleAgentAction}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      <button
+        type="button"
+        className={chatOpen ? 'astra-fab astra-fab--open' : 'astra-fab'}
+        onClick={() => setChatOpen((v) => !v)}
+        aria-label={chatOpen ? 'Fermer ASTRA' : 'Demander à ASTRA'}
+        aria-expanded={chatOpen}
+        title="Demander à ASTRA"
+      >
+        {chatOpen ? (
+          <svg
+            className="astra-fab__close-ic"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        ) : (
+          <svg
+            className="astra-fab__icon"
+            viewBox="0 0 30 27"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden="true"
+          >
+            <path
+              d="M25.7839 10.6016C25.7839 12.7983 25.7839 17.6707 25.7839 19.5878C25.7839 21.5048 23.6538 21.7178 22.5888 21.5847C21.3241 21.5847 18.3953 21.5847 16.7978 21.5847C14.8008 21.5847 12.8039 24.3804 11.4061 25.5785C10.0082 26.7767 9.98612 25.1615 9.78643 23.9633C9.50193 22.2563 9.60885 21.5847 7.21255 21.5847C4.81624 21.5847 5.61501 21.5847 3.01902 21.5847C0.42302 21.5847 0.822404 16.9918 0.822404 15.5939C0.822404 14.1961 0.822404 9.2038 0.822404 6.20842C0.822404 3.21304 3.21873 3.61243 5.01596 3.61243C6.45374 3.61243 14.8009 3.61243 18.7947 3.61243"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <mask id="astraFabM0" fill="white">
+              <path d="M27.5708 3.83387C28.5425 4.01759 29.1565 4.28833 29.1565 4.59291C29.1565 4.8975 28.5425 5.16824 27.5708 5.35195C26.4346 5.56468 25.5402 6.46392 25.3227 7.60007C25.1389 8.57183 24.8682 9.18583 24.5636 9.18583C24.259 9.18583 23.9883 8.57183 23.8046 7.60007C23.5919 6.46392 22.6926 5.56951 21.5565 5.35195C20.5847 5.16824 19.9707 4.8975 19.9707 4.59291C19.9707 4.28833 20.5847 4.01759 21.5565 3.83387C22.6926 3.62115 23.587 2.72191 23.8046 1.58576C23.9883 0.614 24.259 0 24.5636 0C24.8682 0 25.1389 0.614 25.3227 1.58576C25.5354 2.72191 26.4346 3.61632 27.5708 3.83387Z" />
+            </mask>
+            <path
+              d="M27.5708 3.83387C28.5425 4.01759 29.1565 4.28833 29.1565 4.59291C29.1565 4.8975 28.5425 5.16824 27.5708 5.35195C26.4346 5.56468 25.5402 6.46392 25.3227 7.60007C25.1389 8.57183 24.8682 9.18583 24.5636 9.18583C24.259 9.18583 23.9883 8.57183 23.8046 7.60007C23.5919 6.46392 22.6926 5.56951 21.5565 5.35195C20.5847 5.16824 19.9707 4.8975 19.9707 4.59291C19.9707 4.28833 20.5847 4.01759 21.5565 3.83387C22.6926 3.62115 23.587 2.72191 23.8046 1.58576C23.9883 0.614 24.259 0 24.5636 0C24.8682 0 25.1389 0.614 25.3227 1.58576C25.5354 2.72191 26.4346 3.61632 27.5708 3.83387Z"
+              strokeWidth="3.2"
+              mask="url(#astraFabM0)"
+            />
+            <mask id="astraFabM1" fill="white">
+              <path d="M17.7644 11.7242C19.1165 11.9798 19.9707 12.3565 19.9707 12.7803C19.9707 13.204 19.1165 13.5807 17.7644 13.8363C16.1837 14.1323 14.9393 15.3834 14.6366 16.9641C14.381 18.3162 14.0043 19.1704 13.5806 19.1704C13.1568 19.1704 12.7801 18.3162 12.5245 16.9641C12.2285 15.3834 10.9774 14.139 9.39671 13.8363C8.04469 13.5807 7.19043 13.204 7.19043 12.7803C7.19043 12.3565 8.04469 11.9798 9.39671 11.7242C10.9774 11.4283 12.2218 10.1771 12.5245 8.59642C12.7801 7.2444 13.1568 6.39014 13.5806 6.39014C14.0043 6.39014 14.381 7.2444 14.6366 8.59642C14.9326 10.1771 16.1837 11.4215 17.7644 11.7242Z" />
+            </mask>
+            <path
+              d="M17.7644 11.7242C19.1165 11.9798 19.9707 12.3565 19.9707 12.7803C19.9707 13.204 19.1165 13.5807 17.7644 13.8363C16.1837 14.1323 14.9393 15.3834 14.6366 16.9641C14.381 18.3162 14.0043 19.1704 13.5806 19.1704C13.1568 19.1704 12.7801 18.3162 12.5245 16.9641C12.2285 15.3834 10.9774 14.139 9.39671 13.8363C8.04469 13.5807 7.19043 13.204 7.19043 12.7803C7.19043 12.3565 8.04469 11.9798 9.39671 11.7242C10.9774 11.4283 12.2218 10.1771 12.5245 8.59642C12.7801 7.2444 13.1568 6.39014 13.5806 6.39014C14.0043 6.39014 14.381 7.2444 14.6366 8.59642C14.9326 10.1771 16.1837 11.4215 17.7644 11.7242Z"
+              strokeWidth="3.2"
+              mask="url(#astraFabM1)"
+            />
+          </svg>
+        )}
+      </button>
+
       {toast ? (
         <div className="explorer-toast" role="status">
           <span className="explorer-toast__dot" aria-hidden="true" />
