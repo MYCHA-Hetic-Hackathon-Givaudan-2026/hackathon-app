@@ -3,3 +3,4 @@ dist
 package-lock.json
 web/public/world-countries.json
 .cursor/rules/*.mdc
+api/data/resultats/

@@ -16,6 +16,11 @@ import {
   type AiSource,
   type CacheEntry,
 } from './ai-cache.js';
+import {
+  listSujets,
+  lookupResultat,
+  resultatCacheMissText,
+} from './resultat-cache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -327,6 +332,7 @@ function sendDataProxy(
   res: express.Response,
   result: DataProxyResult,
   unexpected?: (body: unknown) => string | null,
+  okHeaders?: Record<string, string>,
 ): void {
   if (!result.ok) {
     const status =
@@ -341,6 +347,7 @@ function sendDataProxy(
     res.status(502).json({ error: bad });
     return;
   }
+  if (okHeaders) res.set(okHeaders);
   res.status(result.status).json(result.body);
 }
 
@@ -349,9 +356,10 @@ async function relayData(
   path: string,
   init: RequestInit = {},
   unexpected?: (body: unknown) => string | null,
+  okHeaders?: Record<string, string>,
 ): Promise<void> {
   try {
-    sendDataProxy(res, await proxyData(path, init), unexpected);
+    sendDataProxy(res, await proxyData(path, init), unexpected, okHeaders);
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'API Data indisponible';
@@ -479,18 +487,37 @@ app.get('/api/forecast/:id', async (req, res) => {
   );
 });
 
+// Sans DATA_AI_URL : liste des sujets du cache de Resultat (même source que la
+// route /api/resultat), jamais de 503.
 app.get('/api/sujets', async (_req, res) => {
-  if (dataUnavailable(res)) return;
-  await relayData(res, '/sujets', { headers: dataHeaders() }, (body) =>
-    Array.isArray(body) ? null : 'Data : réponse sujets inattendue',
+  if (!DATA_AI_URL) {
+    res.set('X-Resultat-Source', 'cache').json(listSujets());
+    return;
+  }
+  await relayData(
+    res,
+    '/sujets',
+    { headers: dataHeaders() },
+    (body) => (Array.isArray(body) ? null : 'Data : réponse sujets inattendue'),
+    { 'X-Resultat-Source': 'direct' },
   );
 });
 
+// Sans DATA_AI_URL : cache de Resultat réels (api/data/resultats/), 404 si absent.
+// L'origine passe par l'en-tête X-Resultat-Source, jamais par le corps.
 app.get('/api/resultat/:mot_cle', async (req, res) => {
-  if (dataUnavailable(res)) return;
   const motCle = req.params.mot_cle.trim();
   if (!motCle) {
     res.status(400).json({ error: 'mot_cle manquant' });
+    return;
+  }
+  if (!DATA_AI_URL) {
+    const cached = lookupResultat(motCle);
+    if (!cached) {
+      res.status(404).json({ error: resultatCacheMissText() });
+      return;
+    }
+    res.set('X-Resultat-Source', 'cache').json(cached);
     return;
   }
   await relayData(
@@ -501,6 +528,7 @@ app.get('/api/resultat/:mot_cle', async (req, res) => {
       body && typeof body === 'object' && 'sujet' in body
         ? null
         : 'Data : réponse resultat inattendue',
+    { 'X-Resultat-Source': 'direct' },
   );
 });
 
