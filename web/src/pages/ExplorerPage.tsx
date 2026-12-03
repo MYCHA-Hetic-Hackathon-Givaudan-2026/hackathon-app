@@ -4,10 +4,22 @@ import { FiltersBar, type RegionFilter } from '../components/FiltersBar';
 import { FollowMenu } from '../components/FollowMenu';
 import { GlobeCanvas, type GlobeView } from '../components/GlobeCanvas';
 import { Header } from '../components/Header';
+import { HeatPanel, type HeatMode } from '../components/HeatPanel';
 import { SignalReport } from '../components/SignalReport';
 import { useTheme } from '../hooks/useTheme';
 import { CONTINENTS, continentOf } from '../lib/continents';
+import type { HeatPaint } from '../lib/globe/drawGlobe';
 import { drawOrb } from '../lib/globe/drawOrb';
+import iso3166 from '../lib/iso3166.json';
+import {
+  fetchResultat,
+  fetchSujets,
+  regionsOf,
+  type ForecastroResultat,
+  type RegionInteret,
+  type ResultatSource,
+  type SujetResume,
+} from '../lib/resultat';
 import { fetchSignaux, type Fenetre, type Signal } from '../lib/signaux';
 import {
   createSuivi,
@@ -19,6 +31,8 @@ import {
   type Suivi,
   type Veille,
 } from '../lib/suivis';
+
+const ISO_TO_ID = iso3166 as Record<string, string>;
 
 /** Décale le globe quand le panneau rapport est ouvert. */
 const GLOBE_SHIFT_X = -120;
@@ -54,6 +68,16 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
   >({});
   const [chatOpen, setChatOpen] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [sujets, setSujets] = useState<SujetResume[]>([]);
+  const [sujetsSource, setSujetsSource] = useState<ResultatSource | null>(null);
+  const [selectedSujet, setSelectedSujet] = useState<string | null>(null);
+  const [resultat, setResultat] = useState<ForecastroResultat | null>(null);
+  const [resultatSource, setResultatSource] = useState<ResultatSource | null>(
+    null,
+  );
+  const [resultatError, setResultatError] = useState<string | null>(null);
+  const [resultatMissing, setResultatMissing] = useState(false);
+  const [selectedIso, setSelectedIso] = useState<string | null>(null);
   const orbRef = useRef<HTMLCanvasElement>(null);
 
   function pickRegion(next: RegionFilter) {
@@ -117,6 +141,21 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             ? err.message
             : 'Chargement des suivis impossible',
         );
+      });
+    return () => ac.abort();
+  }, []);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    fetchSujets(ac.signal)
+      .then(({ sujets: rows, source }) => {
+        setSujets(rows);
+        setSujetsSource(source);
+      })
+      .catch(() => {
+        if (ac.signal.aborted) return;
+        setSujets([]);
+        setSujetsSource(null);
       });
     return () => ac.abort();
   }, []);
@@ -191,6 +230,106 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
     selectedId == null
       ? undefined
       : suivis.find((s) => s.signal_id === selectedId);
+
+  const motCle = selectedSujet ?? selected?.nom ?? null;
+  const flat = motCle != null;
+
+  useEffect(() => {
+    if (!motCle) {
+      setResultat(null);
+      setResultatSource(null);
+      setResultatError(null);
+      setResultatMissing(false);
+      setSelectedIso(null);
+      return;
+    }
+    const ac = new AbortController();
+    setResultatError(null);
+    setResultatMissing(false);
+    fetchResultat(motCle, ac.signal)
+      .then((row) => {
+        if (!row) {
+          setResultat(null);
+          setResultatSource(null);
+          setResultatMissing(true);
+          return;
+        }
+        setResultat(row.body);
+        setResultatSource(row.source);
+      })
+      .catch((err: unknown) => {
+        if (ac.signal.aborted) return;
+        setResultat(null);
+        setResultatSource(null);
+        setResultatError(
+          err instanceof Error
+            ? err.message
+            : 'Impossible de charger le résultat',
+        );
+      });
+    return () => ac.abort();
+  }, [motCle]);
+
+  const regions: RegionInteret[] = regionsOf(resultat);
+  const verdictLabel =
+    resultat?.prediction?.label === 'buzz'
+      ? 'buzz'
+      : resultat?.prediction?.label === 'tendance'
+        ? 'tendance'
+        : selected?.profil === 'buzz'
+          ? 'buzz'
+          : selected?.profil === 'durable'
+            ? 'tendance'
+            : null;
+
+  const heatMode: HeatMode = !motCle
+    ? 'missing'
+    : resultatError
+      ? 'error'
+      : regions.length > 0
+        ? 'heat'
+        : resultatMissing || !resultat
+          ? 'origin'
+          : 'missing';
+
+  let heat: HeatPaint | null = null;
+  if (flat) {
+    const css = getComputedStyle(document.documentElement);
+    const rgb =
+      (verdictLabel === 'buzz'
+        ? css.getPropertyValue('--tr-buzz-rgb')
+        : css.getPropertyValue('--tr-tendance-rgb')
+      ).trim() || (verdictLabel === 'buzz' ? '217,119,87' : '134,182,239');
+    const mutedRgb =
+      css.getPropertyValue('--tr-map-muted-rgb').trim() || '58, 69, 102';
+    const minOpacity = Number(css.getPropertyValue('--tr-heat-min')) || 0.14;
+    const maxOpacity = Number(css.getPropertyValue('--tr-heat-max')) || 0.9;
+    const byId = new Map<
+      string,
+      { interet: number; region: string; iso: string }
+    >();
+    for (const r of regions) {
+      const id = ISO_TO_ID[r.iso];
+      if (id) byId.set(id, r);
+    }
+    heat = {
+      byId,
+      rgb,
+      minOpacity,
+      maxOpacity,
+      mutedRgb,
+      originId:
+        heatMode === 'origin' && selected?.cc
+          ? (ISO_TO_ID[selected.cc] ?? null)
+          : null,
+    };
+  }
+  // theme force le recalcul des RGB canvas (tokens clair/sombre)
+  void theme;
+
+  const highlightCountryId = selectedIso
+    ? (ISO_TO_ID[selectedIso] ?? null)
+    : null;
 
   useEffect(() => {
     if (!selectedSuivi) return;
@@ -366,9 +505,15 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
               markers={markers}
               selectedId={selectedId}
               query={query}
-              onSelect={setSelectedId}
+              onSelect={(id) => {
+                setSelectedSujet(null);
+                setSelectedId(id);
+              }}
               shiftX={reportOpen ? GLOBE_SHIFT_X : 0}
               view={globeView}
+              flat={flat}
+              heat={heat}
+              highlightCountryId={highlightCountryId}
               signalById={(id) => {
                 const fromList = signaux.find((s) => s.id === id);
                 if (fromList) {
@@ -473,12 +618,34 @@ export function ExplorerPage({ focusAssistant = false }: ExplorerPageProps) {
             regionCounts={regionCounts}
           />
 
+          <HeatPanel
+            mode={heatMode}
+            sujet={motCle}
+            verdict={verdictLabel}
+            source={resultatSource}
+            regions={regions}
+            originLabel={selected ? `${selected.pays} (${selected.cc})` : null}
+            message={resultatError}
+            selectedIso={selectedIso}
+            onSelectIso={setSelectedIso}
+            sujets={sujets}
+            sujetsSource={sujetsSource}
+            selectedSujet={selectedSujet}
+            onSelectSujet={(sujet) => {
+              setSelectedId(null);
+              setSelectedSujet(sujet);
+              setSelectedIso(null);
+            }}
+          />
+
           <div className="map-zone__footer">
             <span>
               <strong>{visible.length}</strong> signaux affichés
             </span>
             <span>
-              Glisser pour tourner · cliquer un groupe pour zoomer · molette
+              {flat
+                ? 'Carte 2D · liste des pays au clavier à droite'
+                : 'Glisser pour tourner · cliquer un groupe pour zoomer · molette'}
             </span>
           </div>
         </section>

@@ -1,9 +1,14 @@
-import { geoOrthographic } from 'd3-geo';
+import { geoNaturalEarth1, geoOrthographic } from 'd3-geo';
 
 export type Rotation = [number, number, number];
 
 export function createGlobeProjection() {
   return geoOrthographic().clipAngle(90).precision(0.6);
+}
+
+/** Carte plate Forecastro (même paquet d3-geo, pas de dépendance ajoutée). */
+export function createFlatProjection() {
+  return geoNaturalEarth1().precision(0.6);
 }
 
 export function clampLatRotation(lat: number): number {

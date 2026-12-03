@@ -55,6 +55,15 @@
   --tr-real-border: rgba(111, 207, 151, 0.45);
   --tr-real-text: #6fcf97;
 
+  /* Chaleur carte 2D (opacité = 0,14 + 0,76 × interet/100) */
+  --tr-heat-min: 0.14;
+  --tr-heat-max: 0.9;
+  --tr-map-land: #1b2b4a;
+  --tr-map-muted: #3a4566;
+  --tr-map-muted-rgb: 58, 69, 102;
+  --tr-tendance-rgb: 134, 182, 239;
+  --tr-buzz-rgb: 217, 119, 87;
+
   --tr-border: rgba(225, 224, 217, 0.1);
   --tr-border-strong: rgba(225, 224, 217, 0.16);
   --tr-hover: rgba(225, 224, 217, 0.07);
@@ -127,6 +136,14 @@
   --tr-real-soft: rgba(23, 114, 74, 0.12);
   --tr-real-border: rgba(23, 114, 74, 0.35);
   --tr-real-text: #17724a;
+
+  --tr-heat-min: 0.14;
+  --tr-heat-max: 0.9;
+  --tr-map-land: #d5dcec;
+  --tr-map-muted: #b7c0d4;
+  --tr-map-muted-rgb: 183, 192, 212;
+  --tr-tendance-rgb: 43, 106, 168;
+  --tr-buzz-rgb: 168, 78, 48;
 
   --tr-border: rgba(25, 33, 59, 0.1);
   --tr-border-strong: rgba(25, 33, 59, 0.18);
