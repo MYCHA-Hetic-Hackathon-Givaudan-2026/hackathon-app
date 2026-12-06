@@ -1,48 +1,129 @@
-# Déroulé 20 min — passage jury
+# Déroulé — passage jury (état live)
 
 Lien : [https://hackathon-app-o1ly.onrender.com](https://hackathon-app-o1ly.onrender.com)
 
-Réveiller Render **10 minutes avant** (ouvrir le lien, attendre que le globe s’affiche). Plan B : la vidéo enregistrée sur cette même URL, si le cold start ou le réseau bloque.
+Réveiller Render **10 minutes avant** (ouvrir le lien, attendre la carte). Plan B : vidéo enregistrée sur cette même URL si cold start ou réseau.
 
-## Recette du 2026-12-02 (lien public)
+Commit de référence live (2026-12-03) : release Explorer polish `#76` / `#75` sur `main`.
 
-Fait depuis ici, après le merge `develop` → `main` (#57, `904ca63`) :
+---
+
+## Recette live (2026-12-03)
+
+Vérifié sur le lien public :
 
 - `GET /api/health` → 200, PostgreSQL 18.7 (Neon).
-- `GET /` et `GET /api/signaux` → 200. Le globe reste le seed (45 signaux).
-- Question du jeu (« Pourquoi Thekua est classé buzz ? ») → `source: cache`, modèle `qwen2.5:0.5b`.
-- Question absente du jeu → message de démo + suggestions, pas un 502.
-- `GET /api/sujets` → 503 `DATA_AI_URL` absent. Attendu tant que trend-radar n’est pas hébergé.
+- `GET /api/signaux` → 200, **45** signaux (seed SQL du monolithe).
+- `GET /api/sujets` → 200, **3** sujets, en-tête `X-Resultat-Source: cache`  
+  (`banana bread latte`, `blanket dumplings`, `dot cake`).
+- `GET /api/resultat/{mot_cle}` (ex. `dot cake`) → 200, `X-Resultat-Source: cache`.
+- ASTRA « Pourquoi Thekua est classé buzz ? » → `source: cache`, modèle `qwen2.5:0.5b`.
+- Question hors jeu → message de démo + suggestions cliquables, pas de 502.
 
-Pas fait ici (à faire par l’équipe) : navigation privée, téléphone en 4G, PC éteints, réveil après une heure, lecture des logs Render, enregistrement de la vidéo plan B, notes des questions du jury le 3 décembre.
+Sans `DATA_AI_URL` : pas d’appel live à trend-radar ; Resultat et ASTRA/veilles viennent des caches versionnés.
 
-## 7 min — démo live
+---
 
-1. Accueil : le bandeau indique que le globe est un jeu figé. Ouvrir « À propos » : seed SQL, cache, modèle direct.
-2. Globe : un buzz (Thekua, Inde, 99 %) et une tendance (Maritozzo). Montrer qu’un point ne change pas après une question.
-3. ASTRA, question du jeu : « Pourquoi Thekua est classé buzz ? ». Le badge est **cache**.
-4. Question hors jeu, par exemple « Que se passe-t-il à Singapour demain ? ». Lire le message et cliquer une suggestion.
-5. Veille sur Maritozzo (dans le jeu) : la note s’enregistre. Dire qu’une autre matière n’est pas dans les cinq notes figées et n’est pas enregistrée.
-6. Nouvelle recherche : le formulaire part sur Forecastro. Sans `DATA_AI_URL`, il répond 503. Le dire avant de cliquer, puis ne pas insister.
+## Script oral 5–7 min (phrases exactes)
 
-## 4 min — arbitrages et coupures
+_Tempo cible : ~6 min. Ne pas lire les titres à voix haute. Cliquer pendant que tu parles._
 
-- Le globe n’est pas la base Forecastro. Pas d’adaptation `Resultat` → `Signal` dans ce gel.
-- `prediction.score` n’est pas un `confiance_pct`.
-- Deux Neon : monolithe (ce site) et Forecastro (trend-radar). L’URL Postgres Forecastro n’est pas sur Render.
-- L’API Data sur Render est reportée. La démo ne promet pas `/api/sujets`.
+### 0:00 — Ouverture (30 s)
 
-## 4 min — déploiement et cache
+« Bonjour. On présente **Forecastro**, le monolithe TrendRadar du groupe MYCHA.  
+Le lien public tourne maintenant : Docker sur Render, base Neon.  
+En trente secondes : une carte de signaux alimentaires, une fiche produit alimentée par Forecastro, et un assistant — **ASTRA** — qui répond même sans modèle branché en production. »
 
-- Image Docker, branche `main`, Render Free Francfort, Neon UE. Secret `DATABASE_URL` uniquement dans l’environnement Render.
-- En production sans `DATA_AI_URL`, ASTRA et les veilles lisent `api/data/ai-cache.json` (12 textes générés par `qwen2.5:0.5b`, pas rédigés à la main).
-- Une absence de cache est un message, pas une erreur brute. `AI_CACHE=off` rappelle le modèle.
+_Action : page d’accueil → Explorer._
 
-## 2 min — semaine tech lead
+### 0:30 — Produit / Explorer (1 min 30)
 
-- #44 image, #45 Render + Neon, #46 cache, #54 proxies. #47 cette recette. #48 ADR, rétrospectives, tag `m3`.
-- CI : `lint`, `format:check` (Prettier 3.9.10), `build`.
+« L’Explorer ouvre en **carte 2D** par défaut, avec la chaleur Forecastro quand on a un Resultat. On peut basculer vers le globe 3D, mais la lecture jury se fait surtout ici.
 
-## 3 min — questions
+Sous la carte : la **galerie**. Trois sujets portent de vraies données Resultat en cache — banana bread latte, blanket dumplings, dot cake. Le reste du jeu vient du **seed SQL** : quarante-cinq signaux figés, ce n’est pas la base Forecastro.
 
-Noter les questions du jury dans ce fichier, sous la date du passage. Ne pas promettre une feature hors gel pour y répondre.
+Je clique **dot cake**. La fiche montre le label, le score, les régions, la veille agrégée. Le badge indique que la source est le **cache** : on n’invente pas de champs, on sert le JSON versionné. »
+
+_Action : filtres région / buzz-tendance une fois si besoin ; ouvrir une fiche Resultat ; refermer ou laisser ouverte._
+
+### 2:00 — ASTRA + transparence (2 min)
+
+« ASTRA est en bas à droite. Je pose une question du jeu de démo : _Pourquoi Thekua est classé buzz ?_
+
+La réponse arrive avec le badge **cache**. Ce n’est pas un modèle appelé depuis Render : c’est `api/data/ai-cache.json`, douze textes générés une fois par `qwen2.5:0.5b`, puis figés dans git.
+
+Maintenant une question hors jeu : _Que se passe-t-il à Singapour demain ?_  
+On n’a pas de 502. On a un message clair et des **suggestions cliquables** du jeu.
+
+Si on ouvre **À propos** : on dit explicitement ce qui est réel, ce qui est seed, et ce qui est cache versus direct. C’est l’ADR 0009 — honnêteté de démo avant la magie. »
+
+_Action : FAB ASTRA → question Thekua → hors jeu → suggestion → « À propos » → fermer._
+
+### 4:00 — Arbitrages (1 min)
+
+« Trois coupures qu’on assume.
+
+Un : le **globe n’est pas Forecastro**. Pas de conversion `Resultat` vers `Signal` dans ce gel ; `prediction.score` n’est pas un `confiance_pct`.
+
+Deux : **deux Neon** — monolithe sur ce site, Forecastro / trend-radar à part. L’API Data n’est pas hébergée sur Render ; sans `DATA_AI_URL`, `/api/sujets` et `/api/resultat` lisent le cache Resultat, pas un 503.
+
+Trois : en prod sans modèle, ASTRA et les veilles lisent le cache IA. Une absence de cache, c’est un message, pas une erreur brute. »
+
+### 5:00 — Déploiement & semaine (1 min)
+
+« Packaging : image Docker multi-stage, Express sert le front. Déploiement : merge sur `main`, Render Free Francfort, secret `DATABASE_URL` uniquement dans l’environnement.
+
+Lots livrés : empaquetage, Render + Neon, cache IA et transparence UI, cache Resultat, Explorer v23 — carte, galerie, fiche, ASTRA. Contrat dans `openapi.yaml`, décisions dans les ADR 0008 et 0009. CI : lint, format, build. »
+
+### 6:00 — Clôture (30–45 s)
+
+« En résumé : un lien public stable pour le jury, une UI Explorer alignée maquette, et une démo IA **lisible** — cache versionné, source affichée, pas de dépendance à une clé le jour J.  
+Merci — on prend vos questions. »
+
+_Si question hors gel :_ « Ce n’est pas dans le périmètre figé de cette démo ; on le note et on ne promet pas pour aujourd’hui. »
+
+---
+
+## Déroulé clic-à-clic (même ordre que le script)
+
+1. Réveiller l’URL ; attendre carte 2D + galerie.
+2. Montrer switch 2D / 3D une fois (revenir en 2D).
+3. Galerie : désigner les 3 sujets Resultat (badge / pastille données réelles).
+4. Ouvrir **dot cake** (ou banana bread latte) → fiche aside, chaleur, source cache.
+5. FAB **ASTRA** → « Pourquoi Thekua est classé buzz ? » → badge **cache**.
+6. Hors jeu → « Que se passe-t-il à Singapour demain ? » → suggestions → en cliquer une.
+7. **À propos** → seed / cache / direct → fermer.
+8. _(Optionnel, 20 s)_ Veille sur un suivi **Maritozzo** si le panneau est sous la main : note du jeu enregistrée ; dire qu’une matière hors des 5 veilles figées ne persiste pas.
+9. Ne **pas** promettre une recherche Forecastro live (`POST /api/prediction`) sans `DATA_AI_URL`.
+
+### Questions du jeu ASTRA (cache hit)
+
+- Quelle est la tendance la plus sûre ?
+- Une tendance liée à l’huile de coco
+- Une confiserie sûre à 80 % minimum
+- Quels buzz faut-il éviter ?
+- Explique pourquoi Maritozzo est une tendance durable
+- Pourquoi Thekua est classé buzz ?
+- Compare Monoï oil et Polianthes tuberosa
+
+### Veilles figées (cache)
+
+Maritozzo · Monoï oil · Thekua · Polianthes tuberosa · Halawet el jibn
+
+---
+
+## Checklist J−10 min
+
+- [ ] Ouvrir https://hackathon-app-o1ly.onrender.com jusqu’à affichage carte
+- [ ] `curl -s localhost` N/A — depuis le laptop : health + un sujet Resultat OK
+- [ ] Plan B vidéo prête
+- [ ] Onglet GitHub dépôt prêt si on montre le contrat / ADR
+- [ ] Ne pas dépendre d’Ollama ni de `DATA_AI_URL` sur Render
+
+---
+
+## Notes jury (à remplir le jour J)
+
+### 2026-12-03
+
+_(questions + réponses données)_
