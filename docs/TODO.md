@@ -1,9 +1,11 @@
 # Backlog — features futures
 
-Fichier libre pour noter ce qui n’est **pas** dans l’app actuelle.  
-Cocher / ajouter / réordonner à volonté. Pour un travail engagé, ouvrir une GitHub Issue et lier le numéro ici.
+**Statut (2026-12-06) : figé avec le prototype.** Ne pas rouvrir de tickets depuis ce fichier tant que le gel Architecture A tient. Les cases restantes sont des idées hors périmètre démo, pas un plan engagé.
 
-Légende : `[ ]` à faire · `[~]` en cours / PR ouverte · `[x]` fait sur `develop`
+Fichier libre pour noter ce qui n’est **pas** dans l’app actuelle.  
+Pour un travail engagé après dégel : ouvrir une GitHub Issue et lier le numéro ici.
+
+Légende : `[ ]` idée hors gel · `[~]` était en cours · `[x]` fait sur `develop` / `main`
 
 ---
 
@@ -21,7 +23,6 @@ Légende : `[ ]` à faire · `[~]` en cours / PR ouverte · `[x]` fait sur `deve
 
 - [x] Proxies Forecastro 0.2 (`/api/prediction`, `/api/forecast` + poll client, retrait scan/predict) — #42
 - [x] Décision confirmée : globe = seed ; pas d’adaptateur `Resultat` → `Signal` sans ticket explicite
-- [ ] Décision confirmée : globe = seed ; pas d’adaptateur `Resultat` → `Signal` sans ticket explicite
 - [ ] Adaptateur **`Resultat` → `Signal`** (si un jour le globe quitte le seed ; pas de faux `confiance_pct`)
 - [ ] Filtrer `exclu_raison !== null` avant affichage globe
 - [ ] Endpoint monolithe « signaux enrichis » (seed ∪ scan) avec politique de merge claire
@@ -30,7 +31,7 @@ Légende : `[ ]` à faire · `[~]` en cours / PR ouverte · `[x]` fait sur `deve
 
 ## Suivis & veille
 
-- [~] Veille append-only + agent conversationnel — **PR #26**
+- [x] Veille append-only + agent conversationnel — #25 / cache IA #46
 - [ ] Suivis **par utilisateur** (auth) au lieu d’une liste globale
 - [ ] Notifications (digest mail / in-app) quand un suivi change de profil ou de confiance
 - [ ] Historique de confiance dans le temps (sparkline dans le rapport)
@@ -38,12 +39,12 @@ Légende : `[ ]` à faire · `[~]` en cours / PR ouverte · `[x]` fait sur `deve
 ## Technique / qualité
 
 - [x] Confirmer ADR **0001 / 0006 / 0007** (statut acceptée) — 2026-11-12
-- [ ] Mettre à jour `openapi.yaml` si retrait définitif de `POST /api/tendances` sur `develop` (nouvel ADR seulement si abandon du contract-first)
+- [x] Proxies Forecastro à jour dans `openapi.yaml` (retrait scan/tendances legacy) — #42
 - [ ] Tests API (health, signaux, suivis) + smoke Playwright landing → explorer → rapport
 - [ ] Storybook ou page `/lab` pour tokens / composants shell
 - [ ] Budget perf canvas (FPS zoom ×8, machines faibles)
 - [ ] CI : lint OpenAPI (Redocly) sur `openapi.yaml` + `docs/data/openapi.yaml`
-- [ ] Documentation déploiement (sans secrets) hors du seul dev container
+- [x] Documentation déploiement Render + Neon — `docs/deploy-render-neon.md`, ADR 0008
 
 ## Hors produit (ne pas glisser dans le monolithe sans ADR)
 
