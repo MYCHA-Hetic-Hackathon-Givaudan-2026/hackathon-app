@@ -26,7 +26,7 @@ Sans `DATA_AI_URL` : pas d’appel live à trend-radar ; Resultat et ASTRA/veill
 
 ## Script oral 5–7 min (phrases exactes)
 
-*Tempo cible : ~6 min. Ne pas lire les titres à voix haute. Cliquer pendant que tu parles.*
+_Tempo cible : ~6 min. Ne pas lire les titres à voix haute. Cliquer pendant que tu parles._
 
 ### 0:00 — Ouverture (30 s)
 
@@ -34,44 +34,44 @@ Sans `DATA_AI_URL` : pas d’appel live à trend-radar ; Resultat et ASTRA/veill
 Le lien public tourne maintenant : Docker sur Render, base Neon.  
 En trente secondes : une carte de signaux alimentaires, une fiche produit alimentée par Forecastro, et un assistant — **ASTRA** — qui répond même sans modèle branché en production. »
 
-*Action : page d’accueil → Explorer.*
+_Action : page d’accueil → Explorer._
 
 ### 0:30 — Produit / Explorer (1 min 30)
 
-« L’Explorer ouvre en **carte 2D** par défaut, avec la chaleur Forecastro quand on a un Resultat. On peut basculer vers le globe 3D, mais la lecture jury se fait surtout ici.  
+« L’Explorer ouvre en **carte 2D** par défaut, avec la chaleur Forecastro quand on a un Resultat. On peut basculer vers le globe 3D, mais la lecture jury se fait surtout ici.
 
-Sous la carte : la **galerie**. Trois sujets portent de vraies données Resultat en cache — banana bread latte, blanket dumplings, dot cake. Le reste du jeu vient du **seed SQL** : quarante-cinq signaux figés, ce n’est pas la base Forecastro.  
+Sous la carte : la **galerie**. Trois sujets portent de vraies données Resultat en cache — banana bread latte, blanket dumplings, dot cake. Le reste du jeu vient du **seed SQL** : quarante-cinq signaux figés, ce n’est pas la base Forecastro.
 
 Je clique **dot cake**. La fiche montre le label, le score, les régions, la veille agrégée. Le badge indique que la source est le **cache** : on n’invente pas de champs, on sert le JSON versionné. »
 
-*Action : filtres région / buzz-tendance une fois si besoin ; ouvrir une fiche Resultat ; refermer ou laisser ouverte.*
+_Action : filtres région / buzz-tendance une fois si besoin ; ouvrir une fiche Resultat ; refermer ou laisser ouverte._
 
 ### 2:00 — ASTRA + transparence (2 min)
 
-« ASTRA est en bas à droite. Je pose une question du jeu de démo : *Pourquoi Thekua est classé buzz ?*  
+« ASTRA est en bas à droite. Je pose une question du jeu de démo : _Pourquoi Thekua est classé buzz ?_
 
-La réponse arrive avec le badge **cache**. Ce n’est pas un modèle appelé depuis Render : c’est `api/data/ai-cache.json`, douze textes générés une fois par `qwen2.5:0.5b`, puis figés dans git.  
+La réponse arrive avec le badge **cache**. Ce n’est pas un modèle appelé depuis Render : c’est `api/data/ai-cache.json`, douze textes générés une fois par `qwen2.5:0.5b`, puis figés dans git.
 
-Maintenant une question hors jeu : *Que se passe-t-il à Singapour demain ?*  
-On n’a pas de 502. On a un message clair et des **suggestions cliquables** du jeu.  
+Maintenant une question hors jeu : _Que se passe-t-il à Singapour demain ?_  
+On n’a pas de 502. On a un message clair et des **suggestions cliquables** du jeu.
 
 Si on ouvre **À propos** : on dit explicitement ce qui est réel, ce qui est seed, et ce qui est cache versus direct. C’est l’ADR 0009 — honnêteté de démo avant la magie. »
 
-*Action : FAB ASTRA → question Thekua → hors jeu → suggestion → « À propos » → fermer.*
+_Action : FAB ASTRA → question Thekua → hors jeu → suggestion → « À propos » → fermer._
 
 ### 4:00 — Arbitrages (1 min)
 
-« Trois coupures qu’on assume.  
+« Trois coupures qu’on assume.
 
-Un : le **globe n’est pas Forecastro**. Pas de conversion `Resultat` vers `Signal` dans ce gel ; `prediction.score` n’est pas un `confiance_pct`.  
+Un : le **globe n’est pas Forecastro**. Pas de conversion `Resultat` vers `Signal` dans ce gel ; `prediction.score` n’est pas un `confiance_pct`.
 
-Deux : **deux Neon** — monolithe sur ce site, Forecastro / trend-radar à part. L’API Data n’est pas hébergée sur Render ; sans `DATA_AI_URL`, `/api/sujets` et `/api/resultat` lisent le cache Resultat, pas un 503.  
+Deux : **deux Neon** — monolithe sur ce site, Forecastro / trend-radar à part. L’API Data n’est pas hébergée sur Render ; sans `DATA_AI_URL`, `/api/sujets` et `/api/resultat` lisent le cache Resultat, pas un 503.
 
 Trois : en prod sans modèle, ASTRA et les veilles lisent le cache IA. Une absence de cache, c’est un message, pas une erreur brute. »
 
 ### 5:00 — Déploiement & semaine (1 min)
 
-« Packaging : image Docker multi-stage, Express sert le front. Déploiement : merge sur `main`, Render Free Francfort, secret `DATABASE_URL` uniquement dans l’environnement.  
+« Packaging : image Docker multi-stage, Express sert le front. Déploiement : merge sur `main`, Render Free Francfort, secret `DATABASE_URL` uniquement dans l’environnement.
 
 Lots livrés : empaquetage, Render + Neon, cache IA et transparence UI, cache Resultat, Explorer v23 — carte, galerie, fiche, ASTRA. Contrat dans `openapi.yaml`, décisions dans les ADR 0008 et 0009. CI : lint, format, build. »
 
@@ -80,7 +80,7 @@ Lots livrés : empaquetage, Render + Neon, cache IA et transparence UI, cache Re
 « En résumé : un lien public stable pour le jury, une UI Explorer alignée maquette, et une démo IA **lisible** — cache versionné, source affichée, pas de dépendance à une clé le jour J.  
 Merci — on prend vos questions. »
 
-*Si question hors gel :* « Ce n’est pas dans le périmètre figé de cette démo ; on le note et on ne promet pas pour aujourd’hui. »
+_Si question hors gel :_ « Ce n’est pas dans le périmètre figé de cette démo ; on le note et on ne promet pas pour aujourd’hui. »
 
 ---
 
@@ -93,7 +93,7 @@ Merci — on prend vos questions. »
 5. FAB **ASTRA** → « Pourquoi Thekua est classé buzz ? » → badge **cache**.
 6. Hors jeu → « Que se passe-t-il à Singapour demain ? » → suggestions → en cliquer une.
 7. **À propos** → seed / cache / direct → fermer.
-8. *(Optionnel, 20 s)* Veille sur un suivi **Maritozzo** si le panneau est sous la main : note du jeu enregistrée ; dire qu’une matière hors des 5 veilles figées ne persiste pas.
+8. _(Optionnel, 20 s)_ Veille sur un suivi **Maritozzo** si le panneau est sous la main : note du jeu enregistrée ; dire qu’une matière hors des 5 veilles figées ne persiste pas.
 9. Ne **pas** promettre une recherche Forecastro live (`POST /api/prediction`) sans `DATA_AI_URL`.
 
 ### Questions du jeu ASTRA (cache hit)
