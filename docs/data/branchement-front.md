@@ -1,7 +1,7 @@
 # Brancher trend-radar sur le front du monolithe
 
-- Statut : **plan** (pas encore livré au-delà des proxies #42)
-- Date : 2026-12-02
+- Statut : **reporté / hors gel prototype** (2026-12-06) — proxies #42 + caches Resultat/IA livrés ; branchement live trend-radar sur Render non fait
+- Date : 2026-12-02 (mise à jour statut 2026-12-06)
 - Amont : [trend-radar](https://github.com/MYCHA-Hetic-Hackathon-Givaudan-2026/trend-radar) `main` `5cf6ad9`
 - Écarts de champs : [`alignement-contrat-signaux.md`](./alignement-contrat-signaux.md)
 - Semaine 2 : ce plan vient **après** le gel Architecture A (voir plus bas)

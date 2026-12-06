@@ -1,7 +1,9 @@
 # FORECASTRO / TrendRadar — récapitulatif projet
 
+**Statut (2026-12-06) : prototype gelé** (Architecture A, lien public Render). Ce document reste la synthèse produit ; le backlog [`TODO.md`](./TODO.md) est figé.
+
 Document de synthèse du monolithe [`hackathon-app`](https://github.com/MYCHA-Hetic-Hackathon-Givaudan-2026/hackathon-app) (HETIC × Givaudan 2026).  
-Complète le [`README.md`](../README.md) (prise en main) et les [`ADR`](./adr/) (décisions). Le backlog vivant est dans [`TODO.md`](./TODO.md).
+Complète le [`README.md`](../README.md) (prise en main) et les [`ADR`](./adr/) (décisions).
 
 **État documenté** : `develop` + PRs ouvertes au moment de la rédaction (#29 Data, #31 UI Forecastro, #26 veille). Mettre à jour ce fichier quand elles fusionnent.
 
